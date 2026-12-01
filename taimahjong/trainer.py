@@ -27,6 +27,7 @@ from .config import DEFAULT_RULES, RulesConfig, resolve_ron_claims
 from .danger import DeclaredKong, DeclaredMeld, KongLike, MeldLike, kong_tiles, meld_tiles
 from .ev import EVRankEntry, FLOWERLESS_DEAD_WALL_TILES, WinValueContext, paired_delta_moments, declaration_ev, evaluate_discard, evaluate_pass, ev_rank
 from .moments import SampleMoments
+from .trainer_evidence import TrainerPublicCapture, TrainerPublicEvidence
 from .opponent_shanten import OpponentShanten
 from .quiz import EV_TOP_K, QuizPosition, _evaluation_seed, _position_from
 from .scoring import DEFAULT_SCHEME, ScoreResult, ScoringScheme, WinContext
@@ -57,6 +58,7 @@ class TrainerDecision:
     """A discard the human seat must make; render/grade via quiz tooling."""
 
     position: QuizPosition
+    public_evidence: TrainerPublicEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,7 @@ class TrainerCallDecision:
     offered_tile: int
     discarder: int
     options: tuple[CallOption, ...]
+    public_evidence: TrainerPublicEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +105,7 @@ class TrainerKongDecision:
 
     position: QuizPosition
     options: tuple[KongOption, ...]
+    public_evidence: TrainerPublicEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -970,6 +974,7 @@ def play_trainer(
     pending_drawn_tile: int | None = None
     any_call = False
     actions = 0
+    public_capture = TrainerPublicCapture()
 
     while True:
         actions += 1
@@ -1016,7 +1021,7 @@ def play_trainer(
             )
             options = _human_kong_options(player)
             if options:
-                choice = yield TrainerKongDecision(position, options)
+                choice = yield TrainerKongDecision(position, options, public_capture.snapshot())
                 if choice is None or choice == -1:
                     pass
                 elif isinstance(choice, int) and not isinstance(choice, bool) and 0 <= choice < len(options):
@@ -1093,7 +1098,7 @@ def play_trainer(
                 migi_eligible=migi_eligible,
                 opening_live_draw=live_draw,
             )
-            chosen = yield TrainerDecision(position)
+            chosen = yield TrainerDecision(position, public_capture.snapshot())
             if not (isinstance(chosen, int) and not isinstance(chosen, bool) and 0 <= chosen < 34):
                 raise ValueError("sent discard must be a tile index 0-33")
             if player.hand[chosen] <= 0:
@@ -1112,6 +1117,8 @@ def play_trainer(
             declared_position = _trainer_position(current, None, players, len(wall), seed)
             if _declaration_advice(declared_position, scheme).should_declare:
                 player.declared_at = len(player.river) - 1
+
+        public_capture.discard(current, tile, origin, player.discards, player.declared)
 
         winners = _ron_winners(current, tile, players, rules)
         if winners:
@@ -1187,7 +1194,7 @@ def play_trainer(
             )
             if options:
                 position = _trainer_position(human_seat, tile, players, len(wall), seed)
-                choice = yield TrainerCallDecision(position, tile, current, options)
+                choice = yield TrainerCallDecision(position, tile, current, options, public_capture.snapshot())
                 if choice is None or choice == -1:
                     top = priority(eligible - {human_seat})
                 elif isinstance(choice, int) and not isinstance(choice, bool) and 0 <= choice < len(options):
@@ -1204,6 +1211,7 @@ def play_trainer(
                     caller = idx
 
         if human_option is not None:
+            public_capture.claimed()
             if human_option.kind == "kong":
                 declared_kong = DeclaredKong(
                     tile,
@@ -1247,6 +1255,7 @@ def play_trainer(
             current = human_seat
             needs_draw = False
         elif caller is not None and selected is not None:
+            public_capture.claimed()
             removed, meld = selected
             declared_meld = DeclaredMeld(
                 tiles=meld,

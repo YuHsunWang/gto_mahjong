@@ -582,6 +582,7 @@ class TrainerActRequest(SchemeRequest):
 
 
 def _decision_payload(item: Any) -> dict[str, Any]:
+    from taimahjong.trainer_evidence import evidence_payload
     if isinstance(item, TrainerOutcome):
         return {
             "type": "outcome",
@@ -612,6 +613,7 @@ def _decision_payload(item: Any) -> dict[str, Any]:
     if isinstance(item, TrainerKongDecision):
         return {
             "type": "kong",
+            "public_evidence": evidence_payload(item.public_evidence, item.position),
             "position": _position_payload(item.position),
             "options": [
                 {"kind": option.kind, "tile": option.tile, "post_shanten": option.post_shanten}
@@ -621,6 +623,7 @@ def _decision_payload(item: Any) -> dict[str, Any]:
     if isinstance(item, TrainerCallDecision):
         return {
             "type": "call",
+            "public_evidence": evidence_payload(item.public_evidence, item.position),
             "position": _position_payload(item.position),
             "offered_tile": item.offered_tile,
             "discarder": item.discarder,
@@ -630,7 +633,8 @@ def _decision_payload(item: Any) -> dict[str, Any]:
             ],
         }
     assert isinstance(item, TrainerDecision)
-    return {"type": "discard", "position": _position_payload(item.position)}
+    return {"type": "discard", "position": _position_payload(item.position),
+            "public_evidence": evidence_payload(item.public_evidence, item.position)}
 
 
 def _session_payload(session_id: str, session: _TrainerSession) -> dict[str, Any]:
