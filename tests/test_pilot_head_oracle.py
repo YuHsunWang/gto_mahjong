@@ -5,12 +5,17 @@ Generated from `git archive 5f4f3ea taimahjong data/opponent-shanten.json`
 in external scratch with only that archive on sys.path (no branch switching,
 no function adapters). JSON SHA256 uses sorted keys and separators (',', ':').
 World digests cover every dataclass field, including hidden hands, wall,
-stratum and terminal seed. Ranking digest covers every field including trial
-values/strata, except safe_inventory: #139 intentionally changes that report.
+stratum and terminal seed. The ranking from archived main on Python 3.13
+is frozen separately, with the original digest retained to verify provenance.
+All ranking fields are checked except safe_inventory: #139 intentionally
+changes that report. Only the three uncertainty floats allow up to four ULPs
+for the observed difference in summation across Python versions.
 The 801-world fixture exercises actual 800-stratum reuse, without rollouts.
 """
 import hashlib
 import json
+import math
+from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
 
@@ -22,6 +27,44 @@ from taimahjong.scoring import ScoringScheme
 from taimahjong.tiles import parse_tiles
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/main_5f4f3ea_pilot.json").read_text())
+
+
+def restore_ranking_tuples(record):
+    # JSON stores these original dataclass tuples as arrays.
+    for key in ("opponent_losses", "trial_values", "trial_strata", "principles"):
+        if key in record:
+            record[key] = tuple(record[key])
+    return record
+
+
+RANKING = json.loads(
+    (Path(__file__).parent / "fixtures/main_5f4f3ea_pilot_ranking.json").read_text(),
+    object_hook=restore_ranking_tuples,
+)
+UNCERTAINTY_FIELDS = {"standard_error", "ci95_low", "ci95_high"}
+
+
+def assert_ranking_matches(actual, expected, path=()):
+    assert type(actual) is type(expected), path
+    if isinstance(expected, dict):
+        assert actual.keys() == expected.keys(), path
+        for key in expected:
+            assert_ranking_matches(actual[key], expected[key], (*path, key))
+    elif isinstance(expected, (list, tuple)):
+        assert len(actual) == len(expected), path
+        for index, (value, baseline) in enumerate(zip(actual, expected)):
+            assert_ranking_matches(value, baseline, (*path, index))
+    elif len(path) == 2 and path[-1] in UNCERTAINTY_FIELDS and type(expected) is float:
+        assert math.isfinite(actual) and math.isfinite(expected), path
+        # Count representable steps, including across changes in float spacing.
+        limit = expected
+        for _ in range(4):
+            limit = math.nextafter(limit, actual)
+        assert actual == limit, (path, actual, expected)
+    elif type(expected) is float:
+        assert actual.hex() == expected.hex(), path
+    else:
+        assert actual == expected, path
 
 
 def digest(value):
@@ -57,7 +100,40 @@ def test_sims40_ranking_matches_original_head_oracle():
         if value["action_plan"] is not None:
             del value["action_plan"]["safe_inventory"]
         ranking.append(value)
-    assert digest(ranking) == FIXTURE["ranking_sha256"]
+    assert digest(RANKING) == FIXTURE["ranking_sha256"]
+    assert_ranking_matches(ranking, RANKING)
+
+
+@pytest.mark.parametrize("field", sorted(UNCERTAINTY_FIELDS))
+def test_ranking_oracle_accepts_four_ulps_but_rejects_five(field):
+    ranking = deepcopy(RANKING)
+    for _ in range(4):
+        ranking[0][field] = math.nextafter(ranking[0][field], math.inf)
+    assert_ranking_matches(ranking, RANKING)
+    ranking[0][field] = math.nextafter(ranking[0][field], math.inf)
+    with pytest.raises(AssertionError, match=field):
+        assert_ranking_matches(ranking, RANKING)
+
+
+@pytest.mark.parametrize(("field", "replacement"), [
+    ("net_ev", math.nextafter(RANKING[0]["net_ev"], math.inf)),
+    ("is_fold", 0),  # Numerically equal to False, but the type matters.
+    ("trial_values", (1.0, *RANKING[0]["trial_values"][1:])),
+    ("trial_strata", RANKING[0]["trial_strata"][::-1]),
+    ("standard_error", math.inf),
+    ("ci95_low", math.nan),
+])
+def test_ranking_oracle_rejects_field_drift(field, replacement):
+    ranking = deepcopy(RANKING)
+    ranking[0][field] = replacement
+    with pytest.raises(AssertionError, match=field):
+        assert_ranking_matches(ranking, RANKING)
+
+
+@pytest.mark.parametrize("ranking", [RANKING[1:], RANKING[::-1]], ids=["missing", "reordered"])
+def test_ranking_oracle_rejects_record_drift(ranking):
+    with pytest.raises(AssertionError):
+        assert_ranking_matches(ranking, RANKING)
 
 
 @pytest.mark.parametrize("oracle", FIXTURE["worlds"], ids=lambda o: f'{o["phase"]}-{o["sims"]}')
