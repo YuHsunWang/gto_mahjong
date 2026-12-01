@@ -1,0 +1,121 @@
+{
+  "source_commit": "5f4f3ea0b6067d88a86b31ec027385d4e19f043d",
+  "model_sha256": "e055962d5eef2c7f01a947832a4a607aa093c343309e7398b0e8ce36a3297666",
+  "inputs": {
+    "hand": "123456789m11234p567s",
+    "river": "1m9m",
+    "declared_at": 1,
+    "turns": 1,
+    "sims": 40,
+    "seed": 8102,
+    "top_k": 5,
+    "base_units": 3,
+    "tai_units": 1,
+    "calibration": false,
+    "exhaustive": false
+  },
+  "ranking_sha256": "a1287357b692163bfada23b7f2399351d2be16d74c12606f574ecc5c6077ed0c",
+  "ranking_summary": [
+    {
+      "discard": 8,
+      "is_fold": false,
+      "net_ev": 3.575,
+      "sample_count": 40
+    },
+    {
+      "discard": 0,
+      "is_fold": false,
+      "net_ev": 1.875,
+      "sample_count": 40
+    },
+    {
+      "discard": 9,
+      "is_fold": false,
+      "net_ev": 0.0,
+      "sample_count": 40
+    },
+    {
+      "discard": 24,
+      "is_fold": false,
+      "net_ev": -0.075,
+      "sample_count": 40
+    },
+    {
+      "discard": 22,
+      "is_fold": false,
+      "net_ev": -1.45,
+      "sample_count": 40
+    },
+    {
+      "discard": 8,
+      "is_fold": true,
+      "net_ev": 4.075,
+      "sample_count": 40
+    }
+  ],
+  "worlds": [
+    {
+      "sims": 40,
+      "phase": "reported",
+      "seed": 8102,
+      "full_sha256": "ee55ef0abb19017626099ca7002070562c70abaef09e6022e1ceed7123da611c",
+      "prefix24_sha256": "13003a7d03bc93588e37c1dddeede4848ceddb2987424f3ff5450ccc70866c8d",
+      "first_sha256": "c9ebdd4e7f63c5e01d8b88209cb6b3d916a30586aaf805ae6b725357b8cd10a1",
+      "last_sha256": "090a6aa9afc482d74085837668ca3c929d36b0d1e89e3e2c3ecf3d2de7eb088a",
+      "seats": [
+        1,
+        2,
+        0,
+        [
+          0,
+          null,
+          null,
+          null
+        ]
+      ],
+      "last_hidden_stratum": 39
+    },
+    {
+      "sims": 40,
+      "phase": "pilot",
+      "seed": 11400714819323192243,
+      "full_sha256": "576ffef84a12182a9a625eb90ec3882e14ba26b62eed052c1649f4f6a54712d5",
+      "prefix24_sha256": "c66941a57bcaf9d6cea269f953b45c1b9c38eca29a161919517a9f0b46f3d8d5",
+      "first_sha256": "1bede075a8b659aeb5e3f90fe90148f99ab4e84c1c12993aa2ee0d315c5b9268",
+      "last_sha256": "c92325f922aa8d8ce1b14e3b4055e085d7ae90054b32d97da81dae0436d9345d",
+      "seats": [
+        1,
+        2,
+        0,
+        [
+          0,
+          null,
+          null,
+          null
+        ]
+      ],
+      "last_hidden_stratum": 39
+    },
+    {
+      "sims": 801,
+      "phase": "reported",
+      "seed": 8102,
+      "full_sha256": "89dca07a8a784999d341785c09efe10b524b5309c1c192179074e119a3cb5d67",
+      "prefix24_sha256": "70e76da90cc94419a11dfe298c6041391354b0a0c22f26b21c9e06e46a570715",
+      "first_sha256": "18e3643bc253ee371307fbda0049b30459187f5a7fa3b8d76f9417fceb1eb4cc",
+      "last_sha256": "ccce05cf044b4a3b2076fb2bcc75db9edfa75a81debd2f83760bcf1f93b71be5",
+      "seats": [
+        1,
+        2,
+        0,
+        [
+          0,
+          null,
+          null,
+          null
+        ]
+      ],
+      "last_hidden_stratum": 0
+    }
+  ]
+}

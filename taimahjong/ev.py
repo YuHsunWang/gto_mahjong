@@ -1439,6 +1439,8 @@ def _production_worlds(
     sims: int,
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+    *,
+    trial_limit: int | None = None,
 ) -> tuple[list[_TrialWorld], int, int, int, tuple[int | None, ...]]:
     """Build the shared hidden-world layer used by every production estimate.
 
@@ -1449,6 +1451,12 @@ def _production_worlds(
     the acting seat and for any seat the caller did not describe).  With a
     ``calibration`` the opponents' tenpai rates come from its table and each
     world carries the value hands its calibrated RON claims need.
+
+    ``trial_limit`` materializes only a prefix of the trial records. ``sims``
+    still defines the hidden-stratum population and its RNG consumption: using
+    the smaller pilot budget there would resample the pilot rather than retain
+    its original prefix. Quantiles and seeds retain the full design, but hidden
+    hands outside the requested prefix need not be constructed.
     """
     resolved_acting, seat_views, resolved_streak = _production_seats(
         views, context_template,
@@ -1465,6 +1473,7 @@ def _production_worlds(
     resolved_next = (resolved_acting + 1) % 4
     rng = random.Random(base_seed)
     hidden_count = min(sims, PRODUCTION_HIDDEN_WORLD_STRATA)
+    trial_count = sims if trial_limit is None else min(sims, trial_limit)
     # Stratify each opponent's latent tenpai draw independently so the
     # bounded hidden-world layer represents their public-state score.
     opponent_quantiles = []
@@ -1486,6 +1495,10 @@ def _production_worlds(
         ]
         rng.shuffle(quantiles)
         opponent_shanten_quantiles.append(quantiles)
+    # Consume every original hidden seed before drawing terminal seeds. The
+    # sampler owns its own RNG, so unused strata need only their seed draws,
+    # not their expensive hand construction, to preserve the sampled prefix.
+    hidden_seeds = [rng.randrange(2**64) for _ in range(hidden_count)]
     hidden_worlds = [
         replace(
             _sample_production_world(
@@ -1494,7 +1507,7 @@ def _production_worlds(
                 views,
                 turns,
                 context_template,
-                rng.randrange(2**64),
+                hidden_seeds[stratum],
                 tuple(
                     quantiles[stratum]
                     for quantiles in opponent_quantiles
@@ -1508,7 +1521,7 @@ def _production_worlds(
             ),
             hidden_stratum=stratum,
         )
-        for stratum in range(hidden_count)
+        for stratum in range(min(hidden_count, trial_count))
     ]
     # Balanced reuse of a bounded set of hidden-hand determinizations keeps
     # the opponent-model integration affordable and cache-friendly. Wall
@@ -1519,7 +1532,7 @@ def _production_worlds(
             hidden_worlds[trial % len(hidden_worlds)],
             terminal_seed=rng.randrange(2**64),
         )
-        for trial in range(sims)
+        for trial in range(trial_count)
     ]
     return (
         worlds,
@@ -1686,14 +1699,17 @@ def ev_rank(
 
     def build_trial_worlds(
         world_seed: int,
+        *,
+        trial_limit: int | None = None,
     ) -> tuple[list[_TrialWorld], int, int, int, tuple[int | None, ...]]:
-        """One independent CRN base of ``sims`` worlds under ``world_seed``.
+        """One independent CRN base, optionally materializing only its prefix.
 
         Every candidate evaluated against the returned list shares its hidden
         hands and wall streams; two lists built from different seeds share
         nothing, which is what lets the pilot screen without touching the
         sample that gets reported.
         """
+        trial_count = sims if trial_limit is None else min(sims, trial_limit)
         built: list[_TrialWorld] = []
         if rollout_players is not None and rollout_wall is not None:
             injected_players = tuple(rollout_players)
@@ -1712,7 +1728,7 @@ def ev_rank(
             )
             if orders:
                 offset = world_seed % len(orders)
-                for trial in range(sims):
+                for trial in range(trial_count):
                     built.append(_TrialWorld(
                         injected_players,
                         wall,
@@ -1736,7 +1752,7 @@ def ev_rank(
                             else None
                         ),
                     )
-                    for _ in range(sims)
+                    for _ in range(trial_count)
                 ]
             # Injected states are seat-addressed machinery fixtures with no
             # caller opponent views, so no seat maps to a per-opponent loss slot.
@@ -1750,6 +1766,7 @@ def ev_rank(
         return _production_worlds(
             hand, seen, views, turns, context_template,
             world_seed, sims, calibration, opponent_shanten=opponent_shanten,
+            trial_limit=trial_limit,
         )
 
     (
@@ -1836,7 +1853,9 @@ def ev_rank(
         ]
     else:
         pilot_sims = min(sims, 24)
-        pilot_worlds = build_trial_worlds(base_seed ^ PILOT_SEED_STRIDE)[0]
+        pilot_worlds = build_trial_worlds(
+            base_seed ^ PILOT_SEED_STRIDE, trial_limit=pilot_sims,
+        )[0]
         pilots = [
             (
                 analysis,
@@ -1905,7 +1924,7 @@ def ev_rank(
     )
     safe_inventory = tuple(
         tile for tile, count in enumerate(hand) if count
-        and sum(_discard_losses(
+        and _is_genbutsu(
             tile,
             tuple(
                 count - 1 if index == tile else value
@@ -1913,9 +1932,7 @@ def ev_rank(
             ),
             seen,
             views,
-            calibration,
-            scheme,
-        )) == 0.0
+        )
     )
     entries.append(replace(
         fold_entry,

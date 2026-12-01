@@ -52,6 +52,45 @@ def _some_hand_tile(position: dict) -> int:
     return next(tile for tile, count in enumerate(position["hand"]) if count)
 
 
+@pytest.mark.parametrize("exhaustive", [False, True])
+def test_analysis_reports_actual_evaluated_legal_discard_types(client, exhaustive):
+    response = client.post("/api/ev/rank", json={
+        "hand": "123m123p123s11122233z", "turns": 1,
+        "sims": 1, "seed": 0, "exhaustive": exhaustive,
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    discards = {row["discard"] for row in body["entries"] if not row["is_fold"]}
+    assert body["evaluated_discard_count"] == len(discards)
+    assert body["legal_discard_count"] == 12
+    assert len(body["entries"]) == len(discards) + 1  # fold is not another type
+    assert body["selection_method"] == (
+        "all_legal_discards" if exhaustive else
+        "pilot_confidence_bound_screen_then_point_top_k_with_fallback_plus_fold_opening"
+    )
+    assert body["candidate_scope"] == (
+        "all_legal_discards" if exhaustive else "confidence_bound_screened"
+    )
+    if exhaustive:
+        assert len(discards) == 12
+    else:
+        assert 5 <= len(discards) <= 6
+
+
+def test_analysis_non_exhaustive_full_coverage_does_not_claim_screening(client):
+    response = client.post("/api/ev/rank", json={
+        "hand": "11112222333344445m", "turns": 0, "wall_remaining": 0,
+        "sims": 1, "seed": 0, "exhaustive": False,
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["turns"] == 0
+    assert body["evaluated_discard_count"] == body["legal_discard_count"] == 5
+    assert body["selection_method"] == "all_legal_discards"
+    # Historical field still describes requested mode, not actual coverage.
+    assert body["candidate_scope"] == "confidence_bound_screened"
+
+
 def test_quiz_new_then_grade_roundtrip(client):
     created = client.post("/api/quiz/new", json={"seed": 1})
     assert created.status_code == 200

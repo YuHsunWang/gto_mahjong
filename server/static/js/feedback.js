@@ -161,8 +161,8 @@ function defensePlanEl(entry) {
   const safe = document.createElement('div');
   const inventory = Array.isArray(plan.safe_inventory) ? plan.safe_inventory : [];
   safe.textContent = inventory.length
-    ? `已報聽對手的安全牌庫存：${inventory.map(faceText).join('、')}`
-    : '目前沒有可由報聽資訊確認的安全牌庫存。';
+    ? `對每一家已報聽對手均有報聽後牌河證據的安全牌庫存：${inventory.map(faceText).join('、')}（不代表對未報聽對手安全）`
+    : '目前沒有可由報聽資訊確認的安全牌庫存；不代表其他牌已確認安全。';
   box.append(title, list, safe);
   return box;
 }
@@ -278,6 +278,18 @@ export function bestLineEl(text) {
   el.className = 'bestline';
   el.textContent = text;
   return el;
+}
+
+export function candidateScopeText(metadata) {
+  const coverage = `已正式評估 ${metadata.evaluated_discard_count}/${metadata.legal_discard_count} 種合法打牌`;
+  const partial = metadata.evaluated_discard_count < metadata.legal_discard_count;
+  const selection = metadata.exhaustive || !partial
+    ? '全部合法打牌'
+    : 'pilot 信賴界篩選後取倖存候選的點估計前 K（不足 K 時改取全部候選的點估計前 K），必要時加防守首打';
+  const warning = partial
+    ? '；僅在已評估候選中排名，未評估牌可能更高；可勾選全評'
+    : '';
+  return `${coverage}；${selection}${warning}（不含另列防守策略）。`;
 }
 
 export function modelScopeEl(metadata = null) {
