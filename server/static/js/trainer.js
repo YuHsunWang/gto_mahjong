@@ -5,7 +5,7 @@
 import { post, get, showError, randomSeed } from './api.js';
 import { tileEl, tileBackEl } from './tiles.js';
 import { feltEl, handEl, computingEl, faceText } from './table.js';
-import { reviewRailEl, tileScores, VERDICT_LABELS } from './feedback.js';
+import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeToggle, schemeParams } from './scheme.js';
 
@@ -134,6 +134,9 @@ export function trainerScreen(root) {
       if (state.decision.type === 'outcome') {
         recordOutcome('trainer', state.session_id, state.scheme.id);
       }
+      // A resumed server decision replaces any rejected in-flight snapshot.
+      frozen = null;
+      feedback = null;
       phase = 'awaiting';
     } catch {
       sessionStorage.removeItem(SESSION_KEY);
@@ -379,13 +382,15 @@ export function trainerScreen(root) {
   function workspace(board, grade = null, choiceText = null) {
     const shell = document.createElement('div');
     shell.className = 'table-workspace';
-    shell.append(board, reviewRailEl({
+    const rail = reviewRailEl({
       grade,
       session: summary('trainer', state?.scheme?.id),
       chosenTile: grade?.chosen_tile ?? grade?.chosen?.discard ?? null,
       choiceText,
       metadata: state,
-    }));
+    });
+    rail.append(publicEvidenceEl(frozen || state?.decision));
+    shell.append(board, rail);
     return shell;
   }
 
