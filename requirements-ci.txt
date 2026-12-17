@@ -1,0 +1,7 @@
+# Tools for the CI `quality` and `browser-evidence` jobs. Pinned to the
+# versions verified locally; bump deliberately.
+-r requirements-dev.txt
+
+ruff==0.17.6
+import-linter==2.17
+playwright==1.65.3
