@@ -4,6 +4,51 @@ import { faceText, tileEl } from './tiles.js';
 import { withCoach } from './sparrow-coach.js';
 import { choiceIsUnresolved } from './stats.js';
 
+export function publicEvidenceEl(decision) {
+  const section = document.createElement('details');
+  section.className = 'public-evidence';
+  const title = document.createElement('summary');
+  title.textContent = '逐家公開證據';
+  section.append(title);
+  const source = decision?.public_evidence;
+  const note = document.createElement('p');
+  note.textContent = '僅核對該家報聽後仍留在本人牌河的同牌；不代表對其他家安全。缺少完整可信來源或符合證據時：無法判定。';
+  section.append(note);
+  if (source?.complete === true && source.source === 'trainer_public_v1') {
+    const provenance = document.createElement('p');
+    provenance.textContent = `公開來源 ${source.scope} · 截止 #${source.cutoff}`;
+    section.append(provenance);
+  }
+  for (const opponent of decision?.position?.opponents || []) {
+    const group = document.createElement('div');
+    const heading = document.createElement('strong');
+    heading.textContent = `座位 ${opponent.seat}`;
+    group.append(heading);
+    const projected = source?.opponents?.find(o => o.seat === opponent.seat);
+    for (const [tile, count] of (decision?.position?.hand || []).entries()) {
+      if (!count) continue;
+      const row = projected?.candidates?.find(c => c.tile === tile);
+      const e = row?.evidence;
+      const proven = source?.source === 'trainer_public_v1' && source.complete === true
+        && typeof source.scope === 'string' && source.scope.length > 0
+        && row?.status === 'retained_post_declaration'
+        && e?.scope === source.scope && e.seat === opponent.seat && e.tile === tile
+        && e.declaration_event_id === projected.declaration_event_id
+        && Number.isInteger(e.declaration_event_id) && e.declaration_event_id > 0
+        && Number.isInteger(e.discard_event_id) && e.discard_event_id > e.declaration_event_id
+        && Number.isInteger(source.cutoff) && e.cutoff === source.cutoff
+        && e.discard_event_id <= source.cutoff;
+      const line = document.createElement('p');
+      line.textContent = `${faceText(tile)}：` + (proven
+        ? `報聽後本人牌河證據（宣告 #${e.declaration_event_id} → 棄牌 #${e.discard_event_id}；截止 #${e.cutoff}；${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`
+        : '無法判定');
+      group.append(line);
+    }
+    section.append(group);
+  }
+  return section;
+}
+
 export const VERDICT_LABELS = {
   best: '模型領先',
   good: '正確',

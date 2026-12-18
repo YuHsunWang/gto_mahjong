@@ -1,0 +1,174 @@
+// Production trainer/API/table/evidence modules; only DOM/storage and HTTP are faked.
+// Run: node --experimental-default-type=module --test tests/test_trainer_resync.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+class Element {
+  constructor(tag = 'div') {
+    this.tagName = tag;
+    this.children = [];
+    this.dataset = {};
+    this.style = {};
+    this.attributes = {};
+    this.listeners = {};
+    this.className = '';
+    this._text = '';
+    this.classList = {
+      add: (...names) => { this.className = [...new Set([...this.className.split(' '), ...names])].join(' '); },
+      remove: (...names) => { this.className = this.className.split(' ').filter(n => !names.includes(n)).join(' '); },
+    };
+  }
+  set textContent(value) { this._text = String(value); this.children = []; }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set innerHTML(value) {
+    this.textContent = value;
+    // Tile SVG markup is irrelevant to state synchronization assertions.
+    if (this.tagName === 'template') this.content = { firstElementChild: new Element('svg') };
+  }
+  append(...nodes) { this.children.push(...nodes.map(n => typeof n === 'string' ? Object.assign(new Element('#text'), { textContent: n }) : n)); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
+  replaceChildren(...nodes) { this._text = ''; this.children = []; this.append(...nodes); }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  getAttribute(key) { return this.attributes[key] ?? null; }
+  hasAttribute(key) { return key in this.attributes; }
+  hasChildNodes() { return this.children.length > 0 || this._text.length > 0; }
+  removeAttribute(key) { delete this.attributes[key]; }
+  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  click() { for (const listener of this.listeners.click || []) listener({}); }
+  contains(node) { return node === this || this.children.some(c => c.contains(node)); }
+  focus() { document.activeElement = this; }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+  querySelectorAll(selector) {
+    const matches = node => selector.startsWith('.') ? node.className.split(' ').includes(selector.slice(1)) : node.tagName === selector;
+    return this.children.flatMap(c => [...(matches(c) ? [c] : []), ...c.querySelectorAll(selector)]);
+  }
+}
+const storage = () => {
+  const values = new Map();
+  return { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, String(v)), removeItem: k => values.delete(k) };
+};
+const toast = new Element();
+globalThis.document = {
+  createElement: tag => new Element(tag),
+  createElementNS: (_namespace, tag) => new Element(tag),
+  createTextNode: text => Object.assign(new Element('#text'), { textContent: text }),
+  documentElement: new Element('html'), head: new Element('head'),
+  getElementById: () => toast,
+  querySelectorAll: () => [], activeElement: null,
+};
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+globalThis.window = { scrollTo() {}, location: { hash: '#/trainer' } };
+globalThis.localStorage = storage();
+globalThis.sessionStorage = storage();
+const { trainerScreen } = await import('../server/static/js/trainer.js');
+
+// Deliberately synthetic snapshots, not legal engine replay fixtures.
+function decision(cutoff, tile) {
+  const hand = Array(34).fill(0); hand[tile] = 1;
+  return {
+    type: 'discard',
+    position: { seat: 0, hand, turn: cutoff, wall_remaining: 20,
+      own_river: [], opponents: [1, 2, 3].map(seat => ({ seat, river: [{ tile, origin: 'tsumogiri' }] })) },
+    public_evidence: { source: 'trainer_public_v1', complete: true, scope: 'resync-hand', cutoff,
+      opponents: [{ seat: 1, declaration_event_id: 1, candidates: [{ tile,
+        status: 'retained_post_declaration', evidence: { scope: 'resync-hand', seat: 1, tile,
+          declaration_event_id: 1, discard_event_id: cutoff, cutoff, origin: 'tsumogiri' } }] }] },
+  };
+}
+const before = decision(7, 0);
+const after = decision(11, 3);
+const payload = (step, d, extra = {}) => ({ session_id: 'resync-session', seed: 142,
+  human_seat: 0, scheme: { id: '3-1' }, step, decision: d, ...extra });
+const grade = { kind: 'discard', chosen_tile: 0, chosen: { discard: 0 },
+  best: { discard: 0, net_ev: 0 }, verdict: 'best', ev_delta: 0, ev_loss: 0 };
+const outcome = { type: 'outcome', outcome: 'draw', point_delta: 0, winner: null,
+  next_human_seat: 0, next_dealer_streak: 0 };
+const settle = () => new Promise(resolve => setImmediate(resolve));
+function expectFrame(root, cutoff, tile) {
+  const board = root.querySelector('.table-board');
+  const evidence = root.querySelector('.public-evidence');
+  assert.ok(board, 'expected a playable or frozen board');
+  assert.ok(evidence, 'expected the public-evidence rail');
+  assert.equal(board.querySelector('.center-stats').querySelector('strong').textContent, String(cutoff), 'board snapshot');
+  assert.equal(board.querySelector('.river--right').children[0].getAttribute('aria-label'), `第1張棄牌，${tile === 0 ? '一萬' : '四萬'}`);
+  assert.match(evidence.textContent, new RegExp(`公開來源 resync-hand · 截止 #${cutoff}(?!\\d)`), 'rail must use the board decision, not stale frozen state');
+  assert.match(evidence.textContent, new RegExp(`棄牌 #${cutoff}；截止 #${cutoff}`));
+  assert.match(evidence.textContent, new RegExp(`${tile === 0 ? '一萬' : '四萬'}：報聽後本人牌河證據`), 'rail candidates must come from the same hand');
+  assert.doesNotMatch(evidence.textContent, new RegExp(`棄牌 #${cutoff === 7 ? 11 : 7}；`));
+}
+function setup(responses) {
+  globalThis.localStorage = storage();
+  globalThis.sessionStorage = storage();
+  sessionStorage.setItem('mj-trainer-sid', 'resync-session');
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, method: options?.method || 'GET', body: options?.body && JSON.parse(options.body) });
+    const response = responses.shift();
+    assert.ok(response, `unexpected request ${url}`);
+    return { ok: response.status === 200, status: response.status, json: async () => structuredClone(response.body) };
+  };
+  const root = new Element('main');
+  trainerScreen(root);
+  return { root, requests };
+}
+function discard(root) {
+  const tile = root.querySelector('.table-hand').querySelector('button');
+  assert.ok(tile, 'awaiting decision must be interactive');
+  tile.click(); tile.click(); // Production UI requires confirmation by a second click.
+}
+function clickText(root, text) {
+  const button = root.querySelectorAll('button').find(b => b.textContent === text);
+  assert.ok(button, `missing button ${text}`);
+  button.click();
+}
+
+test('stale act → 409 → GET aligns board, candidates and evidence with refreshed decision', async () => {
+  const { root, requests } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 409, body: { detail: 'stale step' } },
+    { status: 200, body: payload(2, after) },
+  ]);
+  await settle(); expectFrame(root, 7, 0);
+  discard(root);
+  expectFrame(root, 7, 0); // Acting still displays the decision submitted.
+  await settle();
+  // The actual ApiError/showError path is exercised; no trainer code is stubbed.
+  assert.match(toast.textContent, /stale step/);
+  assert.deepEqual(requests.map(r => [r.method, r.url]), [
+    ['GET', '/api/trainer/resync-session'], ['POST', '/api/trainer/resync-session/act'], ['GET', '/api/trainer/resync-session'],
+  ]);
+  assert.equal(requests[1].body.step, 1);
+  assert.equal(requests[1].body.tile, 0);
+  assert.equal(root.querySelector('.current-decision'), null, '409 must not create a grade');
+  assert.equal(sessionStorage.getItem('mj-trainer-history'), null, '409 must not append a rejected decision');
+  assert.equal(localStorage.getItem('mj-stats-v3'), null, '409 must not record rejected choice');
+  expectFrame(root, 11, 3);
+});
+
+test('successful act keeps frozen board and evidence during feedback, then advances together', async () => {
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, after, { feedback: grade }) },
+  ]);
+  await settle(); discard(root); await settle();
+  expectFrame(root, 7, 0);
+  assert.ok(root.querySelector('.current-decision'));
+  clickText(root, '下一手 ▶');
+  expectFrame(root, 11, 3);
+  assert.equal(root.querySelector('.current-decision'), null);
+});
+
+test('hand replay explanation keeps the historical board and evidence rather than outcome state', async () => {
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, outcome, { feedback: grade }) },
+  ]);
+  await settle(); discard(root); await settle();
+  expectFrame(root, 7, 0);
+  clickText(root, '看結果 ▶');
+  clickText(root, '看解說');
+  expectFrame(root, 7, 0);
+  assert.match(root.querySelector('.current-decision').textContent, /第 1 手/);
+  clickText(root, '‹ 回結果');
+  assert.ok(root.querySelector('.outcome'));
+});
