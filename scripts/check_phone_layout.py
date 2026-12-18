@@ -54,7 +54,9 @@ def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
           const overflowingChips = chips.filter(chip => chip.scrollWidth > chip.clientWidth);
           const sideChips = [...document.querySelectorAll(
             '.seat--left .seat-identity, .seat--right .seat-identity')];
-          const sideChildren = sideChips.flatMap(chip => [...chip.children]);
+          // .seat-details is hidden on phones until pressed; check_opp_info_press_browser.py covers it.
+          const sideChildren = sideChips.flatMap(chip => [...chip.children])
+            .filter(child => !child.classList.contains('seat-details'));
           const hiddenSideChildren = sideChildren.filter(child => {
             const box = child.getBoundingClientRect();
             const style = getComputedStyle(child);
