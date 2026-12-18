@@ -287,7 +287,7 @@ export function candidateScopeText(metadata) {
     ? '全部合法打牌'
     : 'pilot 信賴界篩選後取倖存候選的點估計前 K（不足 K 時改取全部候選的點估計前 K），必要時加防守首打';
   const warning = partial
-    ? '；僅在已評估候選中排名，未評估牌可能更高；可勾選全評'
+    ? '；僅在已評估候選中排名，未評估牌可能更高；可勾選「評估全部合法打牌」重算'
     : '';
   return `${coverage}；${selection}${warning}（不含另列防守策略）。`;
 }
