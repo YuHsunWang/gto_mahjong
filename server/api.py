@@ -933,10 +933,26 @@ def ev_rank_endpoint(request: EvRankRequest) -> dict[str, Any]:
             scheme=analysis.game.scheme,
             exhaustive=request.exhaustive,
         )
+        evaluated_count = len({entry.discard for entry in entries if not entry.is_fold})
+        legal_count = sum(count > 0 for count in counts)
         payload: dict[str, Any] = {
             "turns": turns,
             "entries": [_entry_payload(entry) for entry in entries],
             "exhaustive": request.exhaustive,
+            # Count reported push candidates only; the separate continuation
+            # policy is not a new discard type. Targeted quiz re-evaluations
+            # never enter this stateless analysis result.
+            "evaluated_discard_count": evaluated_count,
+            "legal_discard_count": legal_count,
+            # For partial coverage: CI-screen, then point top-K of survivors;
+            # if fewer than K survive, point top-K of all candidates instead.
+            # Include the fold opening if absent. Fully covered results need
+            # no screening qualification, regardless of the requested mode.
+            "selection_method": (
+                "all_legal_discards" if evaluated_count == legal_count
+                else "pilot_confidence_bound_screen_then_point_top_k_with_fallback_plus_fold_opening"
+            ),
+            # Retain this legacy identifier for existing API consumers.
             "candidate_scope": (
                 "all_legal_discards"
                 if request.exhaustive

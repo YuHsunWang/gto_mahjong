@@ -1,0 +1,57 @@
+// Dependency-free DOM contract tests; run with node --experimental-default-type=module.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+
+class Element {
+  constructor() { this.children = []; this.textContent = ''; this.dataset = {}; this.classList = { add() {} }; }
+  append(...children) { this.children.push(...children); }
+}
+globalThis.document = {
+  createElement: () => new Element(),
+  documentElement: { hasAttribute: () => false, dataset: {} },
+  head: new Element(),
+};
+const feedback = await import('../server/static/js/feedback.js');
+const { evDetailsEl } = feedback;
+const text = (node) => node.textContent + node.children.map(text).join('');
+
+test('safe inventory explains evidence limits, not general safety', () => {
+  const render = (safe_inventory) => text(evDetailsEl([{
+    is_fold: true, net_ev: 0,
+    action_plan: { first_discard: 0, safe_inventory, principles: [] },
+  }]));
+  assert.match(render([]), /目前沒有可由報聽資訊確認的安全牌庫存/);
+  assert.match(render([]), /不代表其他牌已確認安全/);
+  assert.match(render([0]), /對每一家已報聽對手均有報聽後牌河證據/);
+  assert.match(render([0]), /不代表對未報聽對手安全/);
+});
+
+test('analysis scope states actual coverage and limits the ranking', () => {
+  assert.equal(typeof feedback.candidateScopeText, 'function');
+  const screened = feedback.candidateScopeText({
+    exhaustive: false, evaluated_discard_count: 6, legal_discard_count: 12,
+  });
+  assert.match(screened, /已正式評估 6\/12 種合法打牌/);
+  assert.match(screened, /僅在已評估候選中排名/);
+  assert.match(screened, /pilot 信賴界篩選後.*倖存候選.*點估計前 K/);
+  assert.match(screened, /不足 K 時.*全部候選.*點估計前 K/);
+  assert.match(screened, /防守首打/);
+  assert.match(screened, /不含另列防守策略/);
+  const full = feedback.candidateScopeText({
+    exhaustive: true, evaluated_discard_count: 12, legal_discard_count: 12,
+  });
+  assert.match(full, /已正式評估 12\/12 種合法打牌/);
+  assert.match(full, /全部合法打牌/);
+});
+
+for (const [evaluated, legal] of [[1, 1], [5, 5], [12, 12]]) {
+  test(`non-exhaustive full coverage ${evaluated}/${legal} has no unevaluated warning`, () => {
+    const scope = feedback.candidateScopeText({
+      exhaustive: false, evaluated_discard_count: evaluated, legal_discard_count: legal,
+      selection_method: 'all_legal_discards', candidate_scope: 'confidence_bound_screened',
+    });
+    assert.match(scope, /全部合法打牌/);
+    assert.doesNotMatch(scope, /未評估牌|可勾選全評|信賴界|pilot/);
+  });
+}
