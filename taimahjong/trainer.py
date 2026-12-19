@@ -87,6 +87,21 @@ class TrainerCallDecision:
 
 
 @dataclass(frozen=True)
+class TrainerWinDecision:
+    """The human may ron on an opponent's discard (胡) or pass it (過).
+
+    ``position`` is the same view as a call decision (its ``drawn_tile`` carries
+    the offered tile). Send True to win or False to pass; a passed tile is
+    過水 (#136): the human cannot ron it again until their own next discard.
+    """
+
+    position: QuizPosition
+    offered_tile: int
+    discarder: int
+    public_evidence: TrainerPublicEvidence | None = None
+
+
+@dataclass(frozen=True)
 class KongOption:
     """One rule-legal self-draw kong the human may declare."""
 
@@ -332,9 +347,15 @@ def _ron_winners(
     tile: int,
     players: list[Player],
     rules: RulesConfig = DEFAULT_RULES,
+    blocked: frozenset[int] = frozenset(),
 ) -> tuple[int, ...]:
-    """Seats that win on ``tile`` (including the human), under ``rules``."""
+    """Seats that win on ``tile`` (including the human), under ``rules``.
+
+    ``blocked`` seats may not ron this tile (過水).
+    """
     def can_win(index: int) -> bool:
+        if index in blocked:
+            return False
         hand = players[index].hand
         completed = tuple(hand[:tile] + [hand[tile] + 1] + hand[tile + 1:])
         return _cached_shanten(completed, _declared(players[index])) == -1
@@ -936,6 +957,7 @@ def play_trainer(
     streak and the next hand's streak/human seat (see :func:`_outcome`).
 
     Yields :class:`TrainerDecision` (a discard; send back a tile index),
+    :class:`TrainerWinDecision` (a ron the human may take; send True or False),
     :class:`TrainerKongDecision` (a legal self-draw 暗槓/加槓; send an option
     index, or None/-1 to skip), or :class:`TrainerCallDecision` (a
     大明槓/pon/chi you may declare on an opponent's discard; send an option
@@ -948,6 +970,8 @@ def play_trainer(
         while not isinstance(item, TrainerOutcome):
             if isinstance(item, TrainerDecision):
                 item = gen.send(chosen_tile)     # tile index in hand
+            elif isinstance(item, TrainerWinDecision):
+                item = gen.send(take_win)        # True to ron, False to pass
             else:                                # TrainerKongDecision / TrainerCallDecision
                 item = gen.send(option_index)    # int to call, None to pass
     """
@@ -975,6 +999,8 @@ def play_trainer(
     any_call = False
     actions = 0
     public_capture = TrainerPublicCapture()
+    # 過水: tiles the human passed a ron on since their own last discard.
+    passed_wins: set[int] = set()
 
     while True:
         actions += 1
@@ -1108,6 +1134,8 @@ def play_trainer(
             tile, _ = _choose_discard(current, drawn_tile, players, scheme, rules=rules)
 
         origin = "tsumogiri" if drawn_tile == tile else "tedashi"
+        if current == human_seat:
+            passed_wins.clear()
         player.hand[tile] -= 1
         turn = player.discards + 1
         true_tenpai = _cached_shanten(tuple(player.hand), _declared(player)) == 0
@@ -1120,7 +1148,17 @@ def play_trainer(
 
         public_capture.discard(current, tile, origin, player.discards, player.declared)
 
-        winners = _ron_winners(current, tile, players, rules)
+        blocked = frozenset({human_seat}) if tile in passed_wins else frozenset()
+        winners = _ron_winners(current, tile, players, rules, blocked)
+        if human_seat in winners and not players[human_seat].declared:
+            # A migi-declared human plays automatically and always wins.
+            position = _trainer_position(human_seat, tile, players, len(wall), seed)
+            take = yield TrainerWinDecision(position, tile, current, public_capture.snapshot())
+            if not isinstance(take, bool):
+                raise ValueError("sent win choice must be True (胡) or False (過)")
+            if not take:
+                passed_wins.add(tile)
+                winners = _ron_winners(current, tile, players, rules, blocked | {human_seat})
         if winners:
             winning_hands = {}
             for ron_winner in winners:

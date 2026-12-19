@@ -154,13 +154,21 @@ export function trainerScreen(root) {
         step: state.step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
-      record('trainer', feedback, state.scheme.id);
-      history.push({ decision: frozen, feedback });
-      saveHistory();
+      // 胡／過 is not graded (no feedback), so it skips the feedback screen.
+      if (feedback) {
+        record('trainer', feedback, state.scheme.id);
+        history.push({ decision: frozen, feedback });
+        saveHistory();
+      }
       if (state.decision.type === 'outcome') {
         recordOutcome('trainer', state.session_id, state.scheme.id);
       }
-      phase = 'feedback';
+      if (feedback) {
+        phase = 'feedback';
+      } else {
+        frozen = null;
+        phase = 'awaiting';
+      }
     } catch (error) {
       showError(error);
       if (error.status === 409) {
@@ -537,6 +545,19 @@ export function trainerScreen(root) {
     return bar;
   }
 
+  function winButtons() {
+    const bar = document.createElement('div');
+    bar.className = 'callbar';
+    [['胡', 0, 'call-btn'], ['過（不胡）', null, 'call-btn pass']].forEach(([label, option, cls]) => {
+      const button = document.createElement('button');
+      button.className = cls;
+      button.textContent = label;
+      button.addEventListener('click', () => act({ action: 'win', option }, option === 0 ? '胡牌中…' : '繼續中…'));
+      bar.append(button);
+    });
+    return bar;
+  }
+
   function optionEvRows(decision) {
     const isCall = decision.type === 'call';
     const rows = [{ label: isCall ? '過（不鳴）' : '不槓', ev: feedback.pass_ev, index: null }];
@@ -667,6 +688,14 @@ export function trainerScreen(root) {
     } else if (decision.type === 'kong') {
       hint.textContent = '剛摸入的牌可形成不惡化向聽的槓 — 要宣告嗎？';
       board.append(feltEl(decision.position), hint, optionButtons(decision));
+    } else if (decision.type === 'win') {
+      hint.textContent = `對手 ${decision.discarder} 打出 ${faceText(decision.offered_tile)} — 可以胡牌。`
+        + '過了之後，在你下次打牌前不能再胡這張（過水）。';
+      board.append(feltEl(decision.position, {
+        offeredTile: decision.offered_tile,
+        offeredLabel: '可胡',
+        handOptions: { drawnTile: null },
+      }), hint, winButtons());
     } else if (decision.type === 'call') {
       hint.textContent = `對手 ${decision.discarder} 打出 ${faceText(decision.offered_tile)} — 要鳴牌嗎？`;
       board.append(feltEl(decision.position, {
@@ -740,9 +769,11 @@ export function trainerScreen(root) {
       const decision = frozen;
       const board = document.createElement('section');
       board.className = 'table-board';
+      const offered = decision.type === 'call' || decision.type === 'win';
       board.append(feltEl(decision.position, {
-        offeredTile: decision.type === 'call' ? decision.offered_tile : null,
-        handOptions: { drawnTile: decision.type === 'call' ? null : decision.position.drawn_tile },
+        offeredTile: offered ? decision.offered_tile : null,
+        offeredLabel: decision.type === 'win' ? '可胡' : undefined,
+        handOptions: { drawnTile: offered ? null : decision.position.drawn_tile },
       }), computingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;

@@ -747,6 +747,43 @@ def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monke
     assert feedback["indistinguishable_indices"] == [None, 0]
 
 
+@pytest.mark.parametrize("option,took", [(0, True), (None, False)])
+def test_trainer_win_choice_is_sent_through_and_never_graded(client, option, took):
+    """胡／過 (#136) reaches the engine as a bool and leaves the scorecard alone."""
+    from taimahjong import trainer
+    from taimahjong.analysis import AnalysisContext
+
+    position = next(trainer.play_trainer(1)).position
+    decision = trainer.TrainerWinDecision(position, 0, 1)
+    sent = []
+
+    def game():
+        sent.append((yield decision))
+        yield trainer.TrainerDecision(position)
+
+    generator = game()
+    assert next(generator) is decision
+    session = api._TrainerSession(1, 0, 0, generator, decision, AnalysisContext())
+    api._store_session("win-choice", session)
+    payload = client.get("/api/trainer/win-choice").json()
+    assert payload["decision"]["type"] == "win"
+    assert (payload["decision"]["offered_tile"], payload["decision"]["discarder"]) == (0, 1)
+
+    wrong = client.post("/api/trainer/win-choice/act", json={"step": 0, "action": "call", "option": None})
+    assert wrong.status_code == 422
+    bad = client.post("/api/trainer/win-choice/act", json={"step": 0, "action": "win", "option": 1})
+    assert bad.status_code == 422
+
+    response = client.post("/api/trainer/win-choice/act", json={"step": 0, "action": "win", "option": option})
+    assert response.status_code == 200
+    body = response.json()
+    assert sent == [took]
+    assert body["feedback"] is None
+    assert body["scorecard"] == {"decisions": 0, "best": 0, "loss": 0.0}
+    assert body["step"] == 1
+    assert body["decision"]["type"] == "discard"
+
+
 @pytest.mark.parametrize("discard_count,status", [(6, 200), (3, 422)])
 def test_ev_rank_legacy_discard_count(client, monkeypatch, discard_count, status):
     captured = []

@@ -79,6 +79,7 @@ from taimahjong.trainer import (
     TrainerDecision,
     TrainerKongDecision,
     TrainerOutcome,
+    TrainerWinDecision,
     evaluate_call,
     evaluate_kong,
     play_trainer,
@@ -548,7 +549,7 @@ class _TrainerSession:
     human_seat: int
     dealer_streak: int
     generator: Any
-    current: Any  # TrainerDecision | TrainerKongDecision | TrainerCallDecision | TrainerOutcome
+    current: Any  # TrainerDecision | TrainerKongDecision | TrainerCallDecision | TrainerWinDecision | TrainerOutcome
     analysis: AnalysisContext
     step: int = 0
     failed: bool = False
@@ -576,9 +577,9 @@ class TrainerNewRequest(SchemeRequest):
 
 class TrainerActRequest(SchemeRequest):
     step: int
-    action: str  # "discard" | "kong" | "call"
+    action: str  # "discard" | "kong" | "call" | "win"
     tile: int | None = None  # discard only
-    option: int | None = None  # kong/call: option index, or None to skip/pass
+    option: int | None = None  # kong/call: option index, or None to skip/pass; win: 0 = 胡, None = 過
 
 
 def _decision_payload(item: Any) -> dict[str, Any]:
@@ -619,6 +620,14 @@ def _decision_payload(item: Any) -> dict[str, Any]:
                 {"kind": option.kind, "tile": option.tile, "post_shanten": option.post_shanten}
                 for option in item.options
             ],
+        }
+    if isinstance(item, TrainerWinDecision):
+        return {
+            "type": "win",
+            "public_evidence": evidence_payload(item.public_evidence, item.position),
+            "position": _position_payload(item.position),
+            "offered_tile": item.offered_tile,
+            "discarder": item.discarder,
         }
     if isinstance(item, TrainerCallDecision):
         return {
@@ -780,6 +789,14 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
                 "indistinguishable_indices": list(evaluation.indistinguishable_indices),
             }
             next_item = _engine(_advance_session, session, choice)
+        elif isinstance(item, TrainerWinDecision):
+            if request.action != "win" or request.option not in (0, None):
+                raise HTTPException(status_code=422, detail="current decision expects action=win with option 0 (胡) or null (過)")
+            # 胡／過 is not graded: it adds no feedback and no scorecard entry.
+            session.current = _engine(_advance_session, session, request.option == 0)
+            session.feedback = None
+            session.step += 1
+            return _session_payload(session_id, session)
         elif isinstance(item, TrainerCallDecision):
             if request.action != "call":
                 raise HTTPException(status_code=422, detail="current decision expects action=call")

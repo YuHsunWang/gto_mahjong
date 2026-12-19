@@ -1,0 +1,95 @@
+"""胡／過 (#136): the trainer offers the human's ron, and both answers advance.
+
+Run: PYTHONPATH=. python tests/check_win_choice_browser.py
+Seed 42 reaches a ron on the dealer's 7th choice with the discards below. The
+sessions are advanced in-process (grading every discard over HTTP takes
+minutes), then the page resumes each one at the ron choice.
+"""
+
+import threading
+import time
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+from scripts.check_phone_layout import ROOT
+from server import api
+from taimahjong.analysis import AnalysisContext
+from taimahjong.trainer import TrainerDecision, TrainerWinDecision, play_trainer
+
+SEED = 42
+DISCARDS = (11, 14, 27, 29)  # calls are passed
+VIEWPORTS = ((1280, 900), (844, 390))
+PORT = 8776
+SHOTS = ROOT / ".shots"
+
+
+def store_session(session_id):
+    generator = play_trainer(SEED)
+    item, discards = next(generator), list(DISCARDS)
+    while not isinstance(item, TrainerWinDecision):
+        item = generator.send(discards.pop(0) if isinstance(item, TrainerDecision) else None)
+    api._store_session(session_id, api._TrainerSession(SEED, 0, 0, generator, item, AnalysisContext()))
+
+
+def check(browser, url, take, width, height):
+    session_id = f"win-{take}-{width}"
+    store_session(session_id)
+    page = browser.new_page(viewport={"width": width, "height": height})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        page.goto(url + "/#/lobby")
+        page.evaluate("sid => sessionStorage.setItem('mj-trainer-sid', sid)", session_id)
+        page.goto(url + "/#/trainer")
+        page.reload()
+        win = page.get_by_role("button", name="胡", exact=True)
+        win.wait_for(timeout=60000)
+        hint = page.locator(".hand-hint").text_content()
+        assert "可以胡牌" in hint and "過水" in hint, hint
+        assert page.locator(".offered span").first.text_content() == "可胡"
+        for button in (win, page.get_by_role("button", name="過（不胡）", exact=True)):
+            box = button.bounding_box()
+            assert box and 0 <= box["x"] and box["x"] + box["width"] <= width, box
+        page.screenshot(path=str(SHOTS / f"win-choice-{width}.png"), full_page=True)
+        if take:
+            win.click()
+            page.locator(".headline", has_text="胡牌").wait_for(timeout=60000)
+        else:
+            page.get_by_role("button", name="過（不胡）", exact=True).click()
+            page.wait_for_function(
+                "document.querySelector('.hand-hint') && !document.querySelector('.hand-hint').textContent.includes('可以胡牌')",
+                timeout=60000,
+            )
+            assert page.get_by_role("button", name="下一手 ▶").count() == 0, "胡／過 is not graded"
+        page.screenshot(path=str(SHOTS / f"win-choice-{'win' if take else 'pass'}-after-{width}.png"), full_page=True)
+        assert not errors, errors
+        print(f"{'胡' if take else '過'} {width}x{height}: PASS", flush=True)
+    finally:
+        page.close()
+
+
+def main():
+    SHOTS.mkdir(exist_ok=True)
+    server = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=PORT, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                for take in (True, False):
+                    for width, height in VIEWPORTS:
+                        check(browser, f"http://127.0.0.1:{PORT}", take, width, height)
+            finally:
+                browser.close()
+        print("Win choice: PASS (胡 and 過 at desktop and phone landscape)", flush=True)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

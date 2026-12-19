@@ -267,7 +267,7 @@ function wallBandEl(positionName, stacks) {
   return band;
 }
 
-function centerBox(position, { offeredTile = null, offeredTileChosen = false } = {}) {
+function centerBox(position, { offeredTile = null, offeredTileChosen = false, offeredLabel = '可鳴' } = {}) {
   const box = document.createElement('div');
   box.className = 'center-box';
   const stats = document.createElement('div');
@@ -296,7 +296,7 @@ function centerBox(position, { offeredTile = null, offeredTileChosen = false } =
     const offered = document.createElement('div');
     offered.className = 'offered';
     const label = document.createElement('span');
-    label.textContent = '可鳴';
+    label.textContent = offeredLabel;
     offered.append(label, tileEl(offeredTile, { size: 'sm', classes: [offeredTileChosen ? 'cut' : 'drawn'] }));
     box.append(offered);
   }
@@ -364,6 +364,7 @@ function ownSeatEl(position, handOptions) {
 export function feltEl(position, {
   offeredTile = null,
   offeredTileChosen = false,
+  offeredLabel = '可鳴',
   ownRiverHighlight = false,
   newRiverFrom = null,
   handOptions = {},
@@ -392,7 +393,7 @@ export function feltEl(position, {
     wallBandEl('right', wallSides?.[1] ?? wallSides),
     wallBandEl('bottom', wallSides?.[2] ?? wallSides),
     wallBandEl('left', wallSides?.[3] ?? wallSides),
-    coreEl(position, { offeredTile, offeredTileChosen, ownRiverHighlight, newRiverFrom }),
+    coreEl(position, { offeredTile, offeredTileChosen, offeredLabel, ownRiverHighlight, newRiverFrom }),
   );
   scroll.append(felt);
   return scroll;
