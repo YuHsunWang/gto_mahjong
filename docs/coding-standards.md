@@ -14,9 +14,13 @@ rule names the past mistake it exists to prevent.
 | Dependency direction | `lint-imports --no-cache` | `taimahjong` importing `server`; `tiles` / `shanten` importing upward |
 
 The `browser-evidence` job runs every browser check through
-`scripts/run_browser_evidence.sh` and uploads the screenshots. A check that
-already fails on `main` is listed in its `KNOWN_FAILURES` with an issue; a new
-failure fails the job.
+`scripts/run_browser_evidence.sh` and uploads the screenshots.
+`scripts/browser_known_failures.tsv` records each known check, issue and
+extended regular expression. Only exit code 1 with at least one failure
+detail qualifies as known. Every line containing `FAIL`, `Error:` or
+`Exception:` must match, including the phone summary, which alone is
+insufficient. Other failures fail the job. When a listed check passes,
+the job fails until its entry is removed.
 
 A new Ruff rule or ban is added only with a real mistake it would have caught,
 and a ban's message must name the replacement. Existing violations get an exact

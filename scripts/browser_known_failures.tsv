@@ -1,0 +1,3 @@
+check	issue	allowed_regex
+phone_layout	#149	^([A-D] (844x390|740x360|667x375) #/trainer: FAIL .*|Phone themes: FAIL [(][^)]*[)])$
+coach	#150	^AssertionError: quiz: feedback copy changed$

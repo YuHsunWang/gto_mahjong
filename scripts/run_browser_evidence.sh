@@ -7,11 +7,9 @@
 # and all screenshots into OUT_DIR. Every check runs and screenshots are
 # collected either way.
 #
-# KNOWN_FAILURES lists checks that already fail on main, each with its issue:
-#   KNOWN_FAILURES="phone_layout=#149 coach=#150"
-# A listed check that fails is reported as KNOWN and does not fail the run; a
-# listed check that passes fails the run, so the entry gets removed. Any other
-# failure fails the run.
+# scripts/browser_known_failures.tsv lists check, issue and Bash extended regex.
+# Exit 1 is KNOWN only when every failure detail matches and at least one
+# exists. A listed pass fails the run until the entry is removed.
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,14 +18,18 @@ OUT="${1:-artifacts/browser}"
 PY="${PYTHON:-python}"
 SHARED_PORT="${SHARED_PORT:-8870}"
 PER_CHECK_TIMEOUT="${PER_CHECK_TIMEOUT:-600}"
-KNOWN_FAILURES="${KNOWN_FAILURES:-}"
+KNOWN_FILE=scripts/browser_known_failures.tsv
+[[ -r "$KNOWN_FILE" ]] || { echo "Cannot read $KNOWN_FILE" >&2; exit 1; }
 
-known_issue() {
-  local entry
-  for entry in $KNOWN_FAILURES; do
-    if [ "${entry%%=*}" = "$1" ]; then echo "${entry#*=}"; return 0; fi
-  done
-  return 1
+matches_failure() {
+  local log="$1" regex="$2" line found=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ FAIL|Error:|Exception: ]] || continue
+    [[ "$line" =~ $regex ]] || return 1
+    # The aggregate phone verdict alone cannot identify the failing route.
+    [[ "$line" == "Phone themes: FAIL ("* ]] || found=1
+  done < "$log"
+  [[ "$found" == 1 ]]
 }
 
 mkdir -p "$OUT/logs" .shots
@@ -38,17 +40,18 @@ run_check() {
   local name="$1"; shift
   local code=0
   timeout "$PER_CHECK_TIMEOUT" "$PY" "$@" > "$OUT/logs/$name.log" 2>&1 || code=$?
-  local issue status
-  issue="$(known_issue "$name")" || issue=""
-  if [ "$code" -eq 0 ] && [ -z "$issue" ]; then
-    status=PASS
-  elif [ "$code" -eq 0 ]; then
-    status="FIXED: remove from KNOWN_FAILURES ($issue)"; failed=1
-  elif [ -n "$issue" ]; then
-    status="KNOWN ($issue)"
-  else
-    status=FAIL; failed=1
-  fi
+  local check issue regex status
+  if [ "$code" -eq 0 ]; then status=PASS; else status=FAIL; fi
+  while IFS=$'\t' read -r check issue regex; do
+    [[ "$check" == "$name" ]] || continue
+    if [ "$code" -eq 0 ]; then
+      status="FIXED: remove the entry from $KNOWN_FILE ($issue)"
+    elif [ "$code" -eq 1 ] && [[ -n "$regex" ]] && matches_failure "$OUT/logs/$name.log" "$regex"; then
+      status="KNOWN ($issue)"
+    fi
+    break
+  done < "$KNOWN_FILE"
+  [[ "$status" == FAIL || "$status" == FIXED:* ]] && failed=1
   printf '%s\t%s\t%s\n' "$name" "$code" "$status" >> "$OUT/summary.tsv"
   echo "$status $name (exit $code)"
   if [ "$code" -ne 0 ]; then tail -n 15 "$OUT/logs/$name.log"; fi

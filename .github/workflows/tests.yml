@@ -54,7 +54,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m pip install -r requirements-lint.txt
       - name: ruff (correctness rules)
         run: ruff check --no-cache taimahjong server scripts tests
       - name: ruff (quiz bans)
@@ -78,24 +78,20 @@ jobs:
       - run: python -m pip install -r requirements-ci.txt
       - run: python -m playwright install --with-deps chromium
       - name: run browser checks
-        env:
-          # Checks that already fail on main, each with its issue. Remove an
-          # entry when its issue is fixed; the run fails if a listed check passes.
-          KNOWN_FAILURES: "phone_layout=#149 coach=#150"
         run: PYTHONPATH=. scripts/run_browser_evidence.sh artifacts/browser
       - name: upload screenshots
         if: always()
         id: evidence
         uses: actions/upload-artifact@v4
         with:
-          name: browser-evidence-${{ github.sha }}
+          name: browser-evidence-${{ github.event.pull_request.head.sha || github.sha }}
           path: artifacts/browser/
           if-no-files-found: error
           retention-days: 14
       - name: link screenshots in the run summary
         if: always() && steps.evidence.outputs.artifact-url != ''
         run: |
-          echo "[Browser screenshots for ${{ github.sha }}](${{ steps.evidence.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Browser screenshots for ${{ github.event.pull_request.head.sha || github.sha }}](${{ steps.evidence.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat artifacts/browser/summary.tsv >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
