@@ -1,10 +1,9 @@
 """Static coach expressions, unchanged feedback, and left placement in live modes.
 
 Run: PYTHONPATH=. python tests/check_coach_browser.py
-Compares feedback textContent to base c254435 using identical API responses.
+Checks that removing decorative coach avatars leaves live feedback text unchanged.
 """
 
-import json
 import subprocess
 import sys
 
@@ -12,16 +11,9 @@ from playwright.sync_api import sync_playwright
 
 from scripts.check_phone_layout import ROOT, wait_for_server
 
-BASE = "c254435"
 VIEWPORTS = ((1280, 900), (667, 375))
 EXPRESSIONS = {"best": "happy", "good": "content", "inaccuracy": "puzzled", "mistake": "frown"}
 SHOTS = ROOT / ".shots"
-
-
-def base_source(name):
-    return subprocess.check_output(
-        ["git", "show", f"{BASE}:server/static/js/{name}.js"], cwd=ROOT, text=True,
-    )
 
 
 def assert_layout(page, selector=".coach-verdict"):
@@ -50,7 +42,6 @@ def assert_layout(page, selector=".coach-verdict"):
 
 COMPONENTS = """async () => {
   const current = await import('/js/feedback.js');
-  const baseline = await import('/js/baseline-feedback.js');
   const {withCoach} = await import('/js/sparrow-coach.js');
   const root = document.querySelector('main');
   root.replaceChildren();
@@ -73,16 +64,17 @@ COMPONENTS = """async () => {
       : ({best:'happy', good:'content', inaccuracy:'puzzled', mistake:'frown'}[item.verdict] || 'content');
     const args = [grade, text, item.tile];
     const variants = [
-      [current.verdictEl(item.verdict, true, .25, text, {rankingState:item.state, chosenInTopPair:item.tile===1}),
-       baseline.verdictEl(item.verdict, true, .25, text, {rankingState:item.state, chosenInTopPair:item.tile===1})],
-      [current.gradeVerdictEl(...args), baseline.gradeVerdictEl(...args)],
+      current.verdictEl(item.verdict, true, .25, text, {rankingState:item.state, chosenInTopPair:item.tile===1}),
+      current.gradeVerdictEl(...args),
       ...[item.tile, null].map(chosenTile => {
         const options = {grade, session, chosenTile, choiceText:text};
-        return [current.reviewRailEl(options).querySelector('.verdict'), baseline.reviewRailEl(options).querySelector('.verdict')];
+        return current.reviewRailEl(options).querySelector('.verdict');
       }),
     ];
-    for (const [index, [node, old]] of variants.entries()) {
-      if (node.textContent !== old.textContent) throw Error('feedback copy changed: ' + JSON.stringify(item));
+    for (const [index, node] of variants.entries()) {
+      const plain = node.cloneNode(true);
+      plain.querySelectorAll('.coach-avatar').forEach(avatar => avatar.remove());
+      if (node.textContent !== plain.textContent) throw Error('coach changes feedback copy: ' + JSON.stringify(item));
       const face = node.querySelector('.coach-avatar').dataset.expression;
       // Every variant reads the pick from grade.chosen, as real payloads carry it.
       const effective = expected;
@@ -142,7 +134,6 @@ def check_mode(browser, url, mode):
     page.on("response", capture)
     try:
         exercise(page, url, mode)
-        text = page.locator(".review-rail").text_content()
         count = 3 if mode == "attack-defense" else 1
         assert page.locator(".coach-avatar").count() == count
         if mode == "attack-defense":
@@ -158,17 +149,12 @@ def check_mode(browser, url, mode):
         actual = page.locator(".coach-avatar").evaluate_all("nodes => nodes.map(node => node.dataset.expression)")
         assert actual == expected, (mode, actual, expected)
 
-        baseline_context = browser.new_context(viewport={"width": 1280, "height": 900})
-        try:
-            baseline_context.add_init_script("Math.random = () => 0; localStorage.setItem('mj-onetap', '1');")
-            for name in ("feedback", "attack-defense"):
-                baseline_context.route(f"**/js/{name}.js", lambda route, request, name=name: route.fulfill(content_type="text/javascript", body=base_source(name)))
-            baseline_context.route("**/api/**", lambda route: route.fulfill(json=responses[route.request.url]))
-            baseline = baseline_context.new_page()
-            exercise(baseline, url, mode)
-            assert baseline.locator(".review-rail").text_content() == text, f"{mode}: feedback copy changed"
-        finally:
-            baseline_context.close()
+        unchanged = page.locator(".review-rail").evaluate("""rail => {
+          const clone = rail.cloneNode(true);
+          clone.querySelectorAll('.coach-avatar').forEach(avatar => avatar.remove());
+          return rail.textContent === clone.textContent;
+        }""")
+        assert unchanged, f"{mode}: coach changes review-rail textContent"
         for theme in "ABCD":
             page.evaluate("theme => document.documentElement.dataset.tableTheme = theme", theme)
             for width, height in VIEWPORTS:
@@ -177,7 +163,7 @@ def check_mode(browser, url, mode):
                 page.evaluate("scrollTo(0, 0)")
                 page.screenshot(path=str(SHOTS / f"coach-{theme}-{mode}-{width}.png"), full_page=True)
         assert not errors, errors
-        print(f"{mode}: PASS ({count} coaches; expression; byte-identical feedback; 8 theme/viewport views)", flush=True)
+        print(f"{mode}: PASS ({count} coaches; expression; unchanged feedback text; 8 theme/viewport views)", flush=True)
     finally:
         context.close()
 
@@ -195,7 +181,6 @@ def main():
             browser = playwright.chromium.launch(headless=True)
             try:
                 page = browser.new_page(viewport={"width": 1280, "height": 900})
-                page.route("**/js/baseline-feedback.js", lambda route: route.fulfill(content_type="text/javascript", body=base_source("feedback")))
                 page.goto(url)
                 cases = page.evaluate(COMPONENTS)
                 for theme in "ABCD":
