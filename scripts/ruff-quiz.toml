@@ -1,0 +1,14 @@
+# Project-specific Ruff bans for taimahjong/quiz.py, run by the `quality` CI job:
+#   ruff check --no-cache --config scripts/ruff-quiz.toml taimahjong/quiz.py
+# Each ban must map to a mistake that actually happened, and its message must
+# name the replacement. Scoped to quiz.py because math.ceil is legitimate
+# elsewhere (taimahjong/danger.py).
+target-version = "py311"
+
+[lint]
+select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+# BUG-002, fixed in bfa98be: quiz rounded the post-draw horizon up with ceil
+# and over-counted the actor's remaining draws.
+"math.ceil" = { msg = "BUG-002: do not round the quiz draw horizon with ceil. Use remaining_draws(hand, public, wall_remaining=snapshot.wall_remaining) (see taimahjong/quiz.py)." }

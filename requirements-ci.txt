@@ -1,0 +1,4 @@
+-r requirements-dev.txt
+-r requirements-lint.txt
+
+playwright==1.65.3
