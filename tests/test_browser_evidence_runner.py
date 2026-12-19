@@ -26,6 +26,9 @@ COACH = "AssertionError: quiz: feedback copy changed"
         (SUMMARY, COACH, 0, "phone_layout\t1\tFAIL", 1),
         (TRAINER + "\nB 740x360 #/quiz: FAIL\n" + SUMMARY, COACH, 0, "phone_layout\t1\tFAIL", 1),
         (PHONE.replace("844x390", "390x844"), COACH, 0, "phone_layout\t1\tFAIL", 1),
+        (PHONE.replace("outside=0", "outside=17").replace("topBacks=16", "topBacks=0"), COACH, 0, "phone_layout\t1\tFAIL", 1),
+        (PHONE.replace("hiddenSideChildren=2", "hiddenSideChildren=0"), COACH, 0, "phone_layout\t1\tFAIL", 1),
+        (PHONE.replace("scrollWidth=844", "scrollWidth=900"), COACH, 0, "phone_layout\t1\tFAIL", 1),
     ],
 )
 def test_browser_evidence(tmp_path, phone, coach, attack_exit, expected, exit_code):
