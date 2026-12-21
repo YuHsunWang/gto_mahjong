@@ -8,6 +8,7 @@ import { feltEl, handEl, computingEl, faceText } from './table.js';
 import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeToggle, schemeParams } from './scheme.js';
+import { withCoach } from './sparrow-coach.js';
 
 const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
@@ -719,6 +720,14 @@ export function trainerScreen(root) {
     return workspace(board, feedback, choiceText);
   }
 
+  // Grading usually finishes while the player is still thinking, so the
+  // coach only appears if the wait outlasts a short delay (no flash).
+  function thinkingEl(text) {
+    const el = withCoach(computingEl(text));
+    el.classList.add('computing--coach');
+    return el;
+  }
+
   function render(computingText) {
     root.replaceChildren(header());
     if (phase === 'boot') {
@@ -743,7 +752,7 @@ export function trainerScreen(root) {
       board.append(feltEl(decision.position, {
         offeredTile: decision.type === 'call' ? decision.offered_tile : null,
         handOptions: { drawnTile: decision.type === 'call' ? null : decision.position.drawn_tile },
-      }), computingEl(computingText || '計算 net EV 中…'));
+      }), thinkingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;
     }

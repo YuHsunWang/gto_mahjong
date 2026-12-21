@@ -17,6 +17,9 @@ def fast_budgets(monkeypatch):
     monkeypatch.setattr("taimahjong.quiz.EV_SIMS", 2)
     monkeypatch.setattr("taimahjong.quiz.REFINE_SIMS", 3)
     monkeypatch.setattr("taimahjong.quiz.ESCALATE_SIMS", 4)
+    # A background precompute could outlive this test's budgets and refill the
+    # caches below; tests/test_trainer_precompute.py covers it instead.
+    monkeypatch.setattr(api, "_PRECOMPUTER", None)
     # The lru caches would otherwise leak results computed under other budgets
     # into (or out of) this module's tiny-budget runs.
     from taimahjong import quiz

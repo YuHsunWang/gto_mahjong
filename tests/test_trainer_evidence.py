@@ -1,10 +1,18 @@
 """Trainer-only public source; never infer chronology from final river slots."""
 from dataclasses import replace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from server import api
 from taimahjong.trainer import TrainerDecision, TrainerOutcome, play_trainer
+
+
+@pytest.fixture(autouse=True)
+def no_precompute(monkeypatch):
+    # These sessions run at real budgets; a background grade would keep
+    # computing after the test ends. tests/test_trainer_precompute.py covers it.
+    monkeypatch.setattr(api, "_PRECOMPUTER", None)
 
 
 def test_real_trainer_api_owns_scoped_complete_prefix_and_ignores_spoof():
