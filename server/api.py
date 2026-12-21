@@ -12,11 +12,13 @@ Run locally with::
 
 from __future__ import annotations
 
+import os
 import queue
 import sys
 import threading
 import uuid
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from concurrent.futures import CancelledError, Future
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -34,6 +36,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from taimahjong import rollout_parallel
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
 from taimahjong.attack_defense import grade as grade_attack_defense
 from taimahjong.calibration import Calibration
@@ -89,10 +92,25 @@ from taimahjong.trainer import (
     play_trainer,
 )
 
-app = FastAPI(title="台灣麻將教室 API")
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # Only the served app forks rollout workers; scripts, the CLI and tests
+    # that do not enter this lifespan keep the serial default.
+    previous = rollout_parallel.workers()
+    rollout_parallel.set_workers(min(_MAX_ROLLOUT_WORKERS, os.process_cpu_count() or 1))
+    try:
+        yield
+    finally:
+        rollout_parallel.set_workers(previous)
+
+
+app = FastAPI(title="台灣麻將教室 API", lifespan=_lifespan)
 
 _RANDOM = SystemRandom()
 _MAX_SESSIONS = 64
+_MAX_ROLLOUT_WORKERS = 8
 
 
 # ---------------------------------------------------------------------------
