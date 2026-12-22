@@ -99,7 +99,7 @@ async def _lifespan(_app: FastAPI):
     # Only the served app forks rollout workers; scripts, the CLI and tests
     # that do not enter this lifespan keep the serial default.
     previous = rollout_parallel.workers()
-    rollout_parallel.set_workers(min(_MAX_ROLLOUT_WORKERS, os.process_cpu_count() or 1))
+    rollout_parallel.set_workers(min(_MAX_ROLLOUT_WORKERS, os.cpu_count() or 1))
     try:
         yield
     finally:
