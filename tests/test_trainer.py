@@ -483,6 +483,7 @@ def test_call_ev_credits_dealer_tai_for_dealer_seat():
             200,
             base,
             context,
+            next_seat=(decision.discarder + 1) % 4,
         ).net_ev
 
     stripped = replace(
@@ -623,6 +624,148 @@ def test_kong_verdict_is_adaptive_and_deterministic(monkeypatch):
     assert a == b
     assert a.verdict_for(choice) == b.verdict_for(choice)
     assert calls == [max(position.shanten, 3), max(position.shanten, 3)]
+
+
+def _kong_position(hand_text, own_melds=(), **changes):
+    from dataclasses import replace
+
+    from taimahjong.selfplay import _cached_shanten
+    from taimahjong.tiles import parse_tiles
+
+    hand = parse_tiles(hand_text)
+    position = next(play_trainer(1)).position
+    fields = dict(
+        hand=hand, own_melds=own_melds, own_kongs=(), public_counts=(0,) * 34,
+        visible_counts=hand, shanten=_cached_shanten(hand, len(own_melds)),
+        wall_remaining=40, draws_remaining=10,
+    )
+    fields.update(changes)
+    return replace(position, **fields)
+
+
+@pytest.mark.parametrize("units", [(3, 1), (5, 2)])
+def test_concealed_kong_ev_settles_a_winning_replacement_with_bloom(monkeypatch, units):
+    """MJ-009: a replacement that completes the hand ends the game as 槓上開花.
+
+    Every other branch is stubbed to zero, so the option EV is exactly the
+    winning share of the unseen pool times the trainer's own settlement.
+    """
+    import taimahjong.trainer as trainer
+    from taimahjong.scoring import ScoringScheme
+    from taimahjong.selfplay import Player, _cached_shanten, _settlement
+
+    scheme = ScoringScheme(*units)
+    position = _kong_position("1111z234567m234p234s5s")
+    monkeypatch.setattr(trainer, "_best_discard_ev", lambda *_args, **_kwargs: 0.0)
+    decision = TrainerKongDecision(position, (KongOption("concealed", 27, 0),))
+
+    hand = list(position.hand)
+    hand[27] = 0
+    players = [Player("attack") for _ in range(4)]
+    players[0].kongs = [(27, True)]
+    expected = 0.0
+    unseen = [4 - copies for copies in position.hand]
+    for tile, copies in enumerate(unseen):
+        completed = list(hand)
+        completed[tile] += 1
+        if copies and _cached_shanten(tuple(completed), 1) == -1:
+            deltas, _ = _settlement(
+                "tsumo", 0, None, players, tuple(completed), tile, 0, scheme,
+                kong_bloom=True, wall_remaining=39,
+            )
+            expected += copies * deltas[0]
+    assert expected > 0
+    actual = trainer._kong_option_ev(decision, decision.options[0], 1, 1, scheme)
+    assert actual == pytest.approx(expected / sum(unseen))
+
+
+def test_open_kong_ev_settles_a_winning_replacement_without_bloom(monkeypatch):
+    import taimahjong.trainer as trainer
+    from taimahjong.selfplay import Player, _cached_shanten, _settlement
+
+    public = tuple(1 if tile == 27 else 0 for tile in range(34))
+    position = _kong_position("111z234567m234p234s5s", public_counts=public)
+    monkeypatch.setattr(trainer, "_best_discard_ev", lambda *_args, **_kwargs: 0.0)
+    option = CallOption("kong", (27,) * 4, (27,) * 3)
+    decision = TrainerCallDecision(position, 27, 3, (option,))
+
+    hand = list(position.hand)
+    hand[27] = 0
+    players = [Player("attack") for _ in range(4)]
+    players[0].kongs = [(27, False)]
+    unseen = [4 - hand[tile] - (4 if tile == 27 else 0) for tile in range(34)]
+    expected = 0.0
+    for tile, copies in enumerate(unseen):
+        completed = list(hand)
+        completed[tile] += 1
+        if copies and _cached_shanten(tuple(completed), 1) == -1:
+            deltas, _ = _settlement("tsumo", 0, None, players, tuple(completed), tile)
+            expected += copies * deltas[0]
+    assert expected > 0
+    assert trainer._open_kong_call_ev(decision, option, 1, 1) == pytest.approx(
+        expected / sum(unseen)
+    )
+
+
+def test_kong_backfill_shortens_the_wall_the_replacement_discard_plays_into(monkeypatch):
+    """一槓一: the kong retires one live tile, which can cost a whole round."""
+    import taimahjong.trainer as trainer
+
+    position = _kong_position("1111z258m258p258s2345z", wall_remaining=12, draws_remaining=3)
+    seen = []
+
+    def traced(played, *_args, **_kwargs):
+        seen.append((played.wall_remaining, played.draws_remaining))
+        return 0.0
+
+    monkeypatch.setattr(trainer, "_best_discard_ev", traced)
+    decision = TrainerKongDecision(position, (KongOption("concealed", 27, 5),))
+    trainer._kong_option_ev(decision, decision.options[0], 1, 1)
+    assert set(seen) == {(11, 2)}
+
+
+def test_kong_after_the_last_live_draw_is_worth_a_drawn_hand():
+    import taimahjong.trainer as trainer
+
+    position = _kong_position("1111z234567m234p234s5s", wall_remaining=0, draws_remaining=0)
+    decision = TrainerKongDecision(position, (KongOption("concealed", 27, 0),))
+    assert trainer._kong_option_ev(decision, decision.options[0], 1, 1) == 0.0
+
+
+@pytest.mark.parametrize("wall_remaining", [40, 0])
+def test_added_kong_ev_prices_being_robbed_before_the_replacement(monkeypatch, wall_remaining):
+    """搶槓 resolves first, even when the wall is empty and the kong would draw."""
+    import taimahjong.trainer as trainer
+
+    position = _kong_position(
+        "1z234567m234p234s5s", own_melds=((27, 27, 27),),
+        public_counts=tuple(3 if tile == 27 else 0 for tile in range(34)),
+        wall_remaining=wall_remaining, draws_remaining=wall_remaining // 4,
+    )
+    monkeypatch.setattr(trainer, "robbed_kong_risk", lambda *_args, **_kwargs: (0.25, -3.0))
+    if wall_remaining:
+        monkeypatch.setattr(trainer, "_replacement_draw_ev", lambda *_args, **_kwargs: 8.0)
+    decision = TrainerKongDecision(position, (KongOption("added", 27, 0),))
+    value = trainer._kong_option_ev(decision, decision.options[0], 1, 1)
+    assert value == (-3.0 + 0.75 * 8.0 if wall_remaining else -3.0)
+
+
+@pytest.mark.parametrize("discarder", [1, 2, 3])
+def test_passing_a_call_resumes_play_after_the_discarder(monkeypatch, discarder):
+    """Declining seat 3's discard gives the human the next draw, not seat 1."""
+    import taimahjong.trainer as trainer
+
+    seen = []
+
+    def traced(*_args, **kwargs):
+        seen.append(kwargs["next_seat"])
+        raise StopIteration
+
+    monkeypatch.setattr(trainer, "evaluate_pass", traced)
+    decision = TrainerCallDecision(_kong_position("111z234567m234p234s5s"), 27, discarder, ())
+    with pytest.raises(StopIteration):
+        trainer._pass_estimate(decision, 1, 1)
+    assert seen == [(discarder + 1) % 4]
 
 
 def test_trainer_ev_preserves_concealed_kong_for_menqing_tai():

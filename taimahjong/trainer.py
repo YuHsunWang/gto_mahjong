@@ -25,7 +25,7 @@ from .analysis import AnalysisContext, DEFAULT_ANALYSIS_CONTEXT
 from .calibration import Calibration
 from .config import DEFAULT_RULES, RulesConfig, resolve_ron_claims
 from .danger import DeclaredKong, DeclaredMeld, KongLike, MeldLike, kong_tiles, meld_tiles
-from .ev import EVRankEntry, FLOWERLESS_DEAD_WALL_TILES, WinValueContext, paired_delta_moments, declaration_ev, evaluate_discard, evaluate_pass, ev_rank
+from .ev import EVRankEntry, FLOWERLESS_DEAD_WALL_TILES, WinValueContext, paired_delta_moments, declaration_ev, evaluate_discard, evaluate_pass, ev_rank, remaining_draws, robbed_kong_risk
 from .moments import SampleMoments
 from .trainer_evidence import TrainerPublicCapture, TrainerPublicEvidence
 from .opponent_shanten import OpponentShanten
@@ -224,9 +224,9 @@ class KongEvaluation:
     action and the chosen action are refined through :func:`quiz.resolve_adaptive`
     exactly like call grading. A declared kong is valued as the one-step
     expectation over its dead-wall replacement tile, followed by the best
-    post-kong discard EV. This deliberately does not roll out the replacement
-    draw's full continuation or price its +1 槓上開花 upside; the existing EV
-    simulator preserves each kong's concealed/exposed state for win scoring.
+    post-kong discard EV. A replacement that completes the hand settles as a
+    self-draw (槓上開花 for 暗槓/加槓), and an added kong first pays its risk of
+    being robbed (搶槓). Later kongs are still not modelled.
     """
 
     pass_ev: float
@@ -559,6 +559,7 @@ def _pass_estimate(
         replace(_score_template(position), opening_live_draw=False),
         calibration=calibration, opponent_shanten=opponent_shanten,
         scheme=scheme,
+        next_seat=(decision.discarder + 1) % 4,
     )
 
 
@@ -707,20 +708,69 @@ def _open_kong_call_ev(
     kongs = position.own_kongs + ((tile, False),)
     concealed = tuple(hand)
     public_counts = tuple(public)
-    unseen = [4 - concealed[index] - public_counts[index] for index in range(34)]
-    total = sum(count for count in unseen if count > 0)
+    return _replacement_draw_ev(
+        position, concealed, position.own_melds, kongs, public_counts, base_seed,
+        sims, scheme, calibration, opponent_shanten, kong_bloom=False,
+    )
+
+
+def _replacement_draw_ev(
+    position: QuizPosition,
+    hand: tuple[int, ...],
+    melds: tuple[MeldLike, ...],
+    kongs: tuple[KongLike, ...],
+    public_counts: tuple[int, ...],
+    base_seed: int,
+    sims: int,
+    scheme: ScoringScheme = DEFAULT_SCHEME,
+    calibration: Calibration | None = None,
+    opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+    *,
+    kong_bloom: bool,
+) -> float:
+    """Mean payment over the replacement tile of a kong that stands.
+
+    A replacement that completes the hand settles at once, as in
+    :func:`play_trainer`; every other one goes on to its best discard, played
+    into a live wall that the kong's backfill has shortened (一槓一). A kong
+    with no live tile left to backfill ends the hand as a draw.
+    """
+    if position.wall_remaining < KONG_DEAD_WALL_BACKFILL_TILES:
+        return 0.0
+    wall_remaining = position.wall_remaining - KONG_DEAD_WALL_BACKFILL_TILES
+    after = replace(
+        position, wall_remaining=wall_remaining,
+        draws_remaining=min(
+            position.draws_remaining, remaining_draws(hand, wall_remaining=wall_remaining),
+        ),
+    )
+    unseen = [max(0, 4 - hand[tile] - public_counts[tile]) for tile in range(34)]
+    total = sum(unseen)
     if total <= 0:
         return 0.0
+    winners = [Player("attack") for _ in range(4)]
+    winners[position.seat].melds = list(melds)
+    winners[position.seat].kongs = list(kongs)
     expected = 0.0
-    for replacement, copies in enumerate(unseen):
-        if copies <= 0:
+    for tile, copies in enumerate(unseen):
+        if not copies:
             continue
-        post = list(concealed)
-        post[replacement] += 1
-        expected += copies * _best_discard_ev(
-            position, tuple(post), position.own_melds, kongs, public_counts,
-            base_seed, sims, scheme, calibration, opponent_shanten, opening_live_draw=False,
-        )
+        drawn = list(hand)
+        drawn[tile] += 1
+        post = tuple(drawn)
+        if _cached_shanten(post, len(melds) + len(kongs)) == -1:
+            deltas, _ = _settlement(
+                "tsumo", position.seat, None, winners, post, tile,
+                position.dealer_streak, scheme, kong_bloom=kong_bloom,
+                # As in play_trainer, only an own-draw kong can be 海底 as well.
+                wall_remaining=wall_remaining if kong_bloom else None,
+            )
+            expected += copies * deltas[position.seat]
+        else:
+            expected += copies * _best_discard_ev(
+                after, post, melds, kongs, public_counts, base_seed, sims,
+                scheme, calibration, opponent_shanten, opening_live_draw=False,
+            )
     return expected / total
 
 
@@ -785,25 +835,22 @@ def _kong_option_ev(
 
     The replacement distribution uses all currently unseen tile copies. This is
     an observable-state approximation: the dead wall itself is hidden, as are
-    opponents' concealed hands.
+    opponents' concealed hands. An added kong may first be robbed (搶槓).
     """
     position = decision.position
     hand, melds, kongs, public = _post_kong_state(position, option)
-    unseen = [4 - hand[tile] - public[tile] for tile in range(34)]
-    total = sum(count for count in unseen if count > 0)
-    if total <= 0:
-        return 0.0
-    expected = 0.0
-    for tile, copies in enumerate(unseen):
-        if copies <= 0:
-            continue
-        replacement = list(hand)
-        replacement[tile] += 1
-        expected += copies * _best_discard_ev(
-            position, tuple(replacement), melds, kongs, public, base_seed, sims,
-            scheme, calibration, opponent_shanten, opening_live_draw=False,
+    robbed, payment = 0.0, 0.0
+    if option.kind == "added":
+        robbed, payment = robbed_kong_risk(
+            hand, option.tile, [opponent.view() for opponent in position.opponents],
+            public, position.draws_remaining, base_seed, sims,
+            position.dealer_streak, _score_template(position),
+            calibration, scheme, opponent_shanten=opponent_shanten,
         )
-    return expected / total
+    return payment + (1.0 - robbed) * _replacement_draw_ev(
+        position, hand, melds, kongs, public, base_seed, sims,
+        scheme, calibration, opponent_shanten, kong_bloom=True,
+    )
 
 
 def evaluate_call(
@@ -871,11 +918,9 @@ def evaluate_kong(
 
     The non-kong action uses the ordinary best discard EV from the current
     concealed hand. Each kong action removes its tiles, treats the kong as one
-    declared set, and averages the best post-replacement discard EV over one
-    unseen replacement tile. This intentionally omits a full post-kong rollout
-    and the +1 槓上開花 scoring upside, because the existing EV simulator does
-    not carry kong state; it is a lightweight, explicitly approximate teaching
-    comparison rather than a complete kong simulator.
+    declared set, and averages over one unseen replacement tile: a winning tile
+    settles as 槓上開花, any other takes its best discard EV. An added kong also
+    pays its risk of being robbed. Later kongs are not modelled.
     """
     context = quiz._analysis_context(scheme, analysis)
     scheme = context.game.scheme

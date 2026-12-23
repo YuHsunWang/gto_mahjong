@@ -7,7 +7,7 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
-from taimahjong import lessons, mistake_label
+from taimahjong import ev, lessons, mistake_label, quiz
 from taimahjong.danger import OpponentView, fold_score, parse_river, tenpai_score
 from taimahjong.ev import EVRankEntry, remaining_draws
 from taimahjong.quiz import QuizGrade, QuizOpponent, QuizPosition, grade
@@ -212,6 +212,7 @@ def test_grade_payload_preserves_label_status_and_lesson_source(mistake, sdk, mo
     assert payload["ev_delta"] == mistake.ev_delta
 
 
+@pytest.mark.timeout(120)
 @pytest.mark.parametrize("lesson", [l for l in lessons.LESSONS if l["kind"] == "danger"], ids=lambda l: l["id"])
 def test_danger_lesson_answer_agrees_with_production_trainer_ranking(lesson):
     result = grade(_position(lesson), _tile(lesson["recommend"]))
@@ -228,7 +229,19 @@ def test_danger_lesson_answer_agrees_with_production_trainer_ranking(lesson):
     # per win, loss ~1 vs ~3 because breaking tenpai lengthens the exposure.
     attack, broken = result.best, comparison.chosen
     assert all(abs(op.tenpai_estimate - 0.13) < 0.01 for op in result.position.opponents)
-    assert abs(attack.p_win - 0.72) < 0.02 and abs(broken.p_win - 0.15) < 0.02
+    # 200 displayed trials leave +-3 points of noise, more than the tolerance here.
+    position, context = result.position, quiz._analysis_context()
+    win_rates = [
+        ev.evaluate_discard(
+            position.hand, _tile(tile), [op.view() for op in position.opponents],
+            position.public_counts, 0, position.draws_remaining, 1000,
+            quiz._evaluation_seed(position), quiz._score_template(position),
+            calibration=context.calibration.calibration,
+            opponent_shanten=context.calibration.opponent_shanten,
+        ).p_win
+        for tile in (lesson["recommend"], "3m")
+    ]
+    assert abs(win_rates[0] - 0.72) < 0.02 and abs(win_rates[1] - 0.15) < 0.02
     assert round(attack.mean_win_value) == 7
     assert round(attack.risk_ev) == 1 and round(broken.risk_ev) == 3
 

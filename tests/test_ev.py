@@ -1121,11 +1121,67 @@ def test_production_world_preserves_actor_seat_wind(seat):
     assert value == (6 if seat == 2 else 5)
 
 
-def test_production_world_keeps_real_wall_end_beyond_horizon():
+@pytest.mark.parametrize("live_wall", [1, 2, 3, 17])
+def test_production_world_plays_a_known_wall_to_its_last_tile(live_wall):
+    """The partial last round is real play: opponents still draw and can win."""
+    template = ev.WinValueContext(WinContext(0), wall_remaining=live_wall)
+    world = ev._sample_production_world(
+        POST_DRAW, (0,) * 34, (), live_wall // 4, template, 13,
+    )
+    assert len(world.wall) == live_wall
+    assert world.wall_remaining == live_wall
+
+
+def test_production_world_keeps_real_wall_end_beyond_an_explicit_horizon():
     template = ev.WinValueContext(WinContext(0), wall_remaining=17)
-    world = ev._sample_production_world(POST_DRAW, (0,) * 34, (), 4, template, 13)
-    assert len(world.wall) == 16
+    world = ev._sample_production_world(POST_DRAW, (0,) * 34, (), 2, template, 13)
+    assert len(world.wall) == 8
     assert world.wall_remaining == 17
+
+
+@pytest.mark.parametrize("next_seat", [0, 1, 2, 3])
+def test_evaluate_pass_resumes_play_at_the_requested_seat(monkeypatch, next_seat):
+    import taimahjong.rollout as rollout
+
+    seen = []
+    original = rollout.resolve_terminal_distribution
+
+    def traced(players, wall, acting, first, *args, **kwargs):
+        seen.append((acting, first))
+        return original(players, wall, acting, first, *args, **kwargs)
+
+    monkeypatch.setattr(rollout, "resolve_terminal_distribution", traced)
+    hand = parse_tiles("123m456m123p789s333z5p")
+    ev.evaluate_pass(
+        hand, (), (0,) * 34, turns=1, sims=2, seed=3,
+        context_template=WinContext(0, seat_wind=29), next_seat=next_seat,
+    )
+    assert seen == [(2, next_seat)] * 2
+
+
+def test_robbed_kong_risk_charges_the_kong_maker_for_a_waiting_opponent(monkeypatch):
+    """A robbed 加槓 pays a ron including the 搶槓 tai, with no replacement draw."""
+    winning = parse_tiles("111m456789p234s55789s")
+    tile = 19
+    waiting = list(winning)
+    waiting[tile] -= 1
+    scattered = list(parse_tiles("147m147p147s1234567z"))
+    players = [Player("attack", list(scattered)) for _ in range(4)]
+    players[1].hand = waiting
+    robbed = ev._TrialWorld(tuple(players), (), terminal_seed=1)
+    safe = ev._TrialWorld(
+        tuple(Player("attack", list(scattered)) for _ in range(4)), (), terminal_seed=2,
+    )
+    monkeypatch.setattr(
+        ev, "_production_worlds",
+        lambda *_args, **_kwargs: ([robbed, safe], 0, 1, 0, (None,) * 4),
+    )
+    hand = parse_tiles("147m147p147s1234z")
+    probability, payment = ev.robbed_kong_risk(hand, tile, (), (0,) * 34, 1, 0, 2, 5)
+
+    ordinary, _ = _settlement("ron", 1, 0, players, winning, tile, 5)
+    assert probability == 0.5
+    assert payment == (ordinary[0] - 1) / 2
 
 
 @pytest.mark.parametrize("live_draw", [False, True])
