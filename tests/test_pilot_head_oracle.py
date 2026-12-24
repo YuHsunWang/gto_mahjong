@@ -11,8 +11,9 @@ The ranking was frozen again on 2026-12-24, when the owner corrected three tai
 rules (平胡, 全求人, 門清自摸). With only those rules put back, that commit still
 reproduced the original 5f4f3ea ranking exactly. The worlds never changed.
 All ranking fields are checked except safe_inventory: #139 intentionally
-changes that report. Only the three uncertainty floats allow up to four ULPs
-for the observed difference in summation across Python versions.
+changes that report. Only the three uncertainty floats may differ, because
+Python 3.12 changed how sum() rounds: by up to four ULPs of the interval's
+larger end, since an end near zero is what is left of two larger numbers.
 The 801-world fixture exercises actual 800-stratum reuse, without rollouts.
 """
 import hashlib
@@ -47,23 +48,25 @@ RANKING = json.loads(
 UNCERTAINTY_FIELDS = {"standard_error", "ci95_low", "ci95_high"}
 
 
-def assert_ranking_matches(actual, expected, path=()):
+def interval_ulp(record):
+    return math.ulp(max(abs(record["ci95_low"]), abs(record["ci95_high"])))
+
+
+def assert_ranking_matches(actual, expected, path=(), ulp=None):
     assert type(actual) is type(expected), path
     if isinstance(expected, dict):
         assert actual.keys() == expected.keys(), path
+        if type(expected.get("ci95_low")) is float:
+            ulp = interval_ulp(expected)
         for key in expected:
-            assert_ranking_matches(actual[key], expected[key], (*path, key))
+            assert_ranking_matches(actual[key], expected[key], (*path, key), ulp)
     elif isinstance(expected, (list, tuple)):
         assert len(actual) == len(expected), path
         for index, (value, baseline) in enumerate(zip(actual, expected)):
-            assert_ranking_matches(value, baseline, (*path, index))
+            assert_ranking_matches(value, baseline, (*path, index), ulp)
     elif len(path) == 2 and path[-1] in UNCERTAINTY_FIELDS and type(expected) is float:
         assert math.isfinite(actual) and math.isfinite(expected), path
-        # Count representable steps, including across changes in float spacing.
-        limit = expected
-        for _ in range(4):
-            limit = math.nextafter(limit, actual)
-        assert actual == limit, (path, actual, expected)
+        assert abs(actual - expected) <= 4 * ulp, (path, actual, expected)
     elif type(expected) is float:
         assert actual.hex() == expected.hex(), path
     else:
@@ -110,10 +113,10 @@ def test_sims40_ranking_matches_original_head_oracle():
 @pytest.mark.parametrize("field", sorted(UNCERTAINTY_FIELDS))
 def test_ranking_oracle_accepts_four_ulps_but_rejects_five(field):
     ranking = deepcopy(RANKING)
-    for _ in range(4):
-        ranking[0][field] = math.nextafter(ranking[0][field], math.inf)
+    ulp = interval_ulp(RANKING[0])
+    ranking[0][field] = RANKING[0][field] + 4 * ulp
     assert_ranking_matches(ranking, RANKING)
-    ranking[0][field] = math.nextafter(ranking[0][field], math.inf)
+    ranking[0][field] = RANKING[0][field] + 5 * ulp
     with pytest.raises(AssertionError, match=field):
         assert_ranking_matches(ranking, RANKING)
 
