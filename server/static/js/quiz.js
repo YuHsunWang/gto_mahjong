@@ -1,14 +1,16 @@
 // 單手 (quiz) and 殘局 (endgame): one seeded position and one graded discard.
 
 import { post, showError, randomSeed } from './api.js';
-import { feltEl, computingEl, faceText } from './table.js';
+import { feltEl, computingEl, discardHint } from './table.js';
+import { tileMark } from './tiles.js';
 import { reviewRailEl, tileScores } from './feedback.js';
 import { record, summary } from './stats.js';
-import { schemeToggle, schemeParams } from './scheme.js';
+import { schemeParams } from './scheme.js';
 
-const TAG_LABELS = { attack: '進攻題（推）', defense: '防守題（守）' };
+const TAG_LABELS = { attack: '進攻題', defense: '防守題' };
 
 export function drillScreen(root, { apiBase, mode, title }) {
+  const scheme = schemeParams(); // chosen in the lobby, fixed until you leave
   let seed = null;
   let position = null;
   let tag = null;
@@ -33,10 +35,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
       chip.textContent = TAG_LABELS[tag];
       heading.append(chip);
     }
-    const seedTag = document.createElement('span');
-    seedTag.className = 'mode-tag';
-    seedTag.textContent = seed === null ? '…' : `種子 ${seed}`;
-    bar.append(back, heading, seedTag);
+    bar.append(back, heading);
     return bar;
   }
 
@@ -50,7 +49,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     chosenTile = null;
     render();
     try {
-      const body = await post(`${apiBase}/new`, { seed: requestedSeed, ...schemeParams() });
+      const body = await post(`${apiBase}/new`, { seed: requestedSeed, ...scheme });
       if (ownRequestId !== requestId) return;
       position = body.position;
       metadata = body;
@@ -71,7 +70,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     chosenTile = tile;
     render();
     try {
-      const body = await post(`${apiBase}/grade`, { seed, tile, ...schemeParams() });
+      const body = await post(`${apiBase}/grade`, { seed, tile, ...scheme });
       if (ownRequestId !== requestId) return;
       gradeResult = body.grade;
       metadata = body;
@@ -89,7 +88,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     const row = document.createElement('div');
     row.className = 'controls';
     const next = document.createElement('button');
-    next.className = 'btn primary';
+    next.className = phase === 'feedback' ? 'btn primary' : 'btn';
     next.textContent = phase === 'feedback' ? '下一題 ▶' : '換一題';
     next.addEventListener('click', () => generate(seed === null ? randomSeed() : seed + 1));
     row.append(next);
@@ -118,6 +117,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
       grade,
       session,
       chosenTile,
+      seed,
       metadata,
       primaryLabel: 'Questions',
       primaryValue: session.decisions,
@@ -130,11 +130,10 @@ export function drillScreen(root, { apiBase, mode, title }) {
     root.replaceChildren(header());
 
     if (phase === 'generating' || phase === 'idle') {
-      root.append(computingEl('出題中…（在種子牌局中搜尋合格局面）'));
+      root.append(computingEl('出題中…'));
       return;
     }
 
-    root.append(schemeToggle(() => generate(seed)));
     const board = document.createElement('section');
     board.className = 'table-board';
 
@@ -143,7 +142,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
         handOptions: { onDiscard: gradeTile },
       }));
       board.append(
-        hint('點一張牌切出（再點一次確認；金框為剛摸入）'),
+        hint(discardHint()),
         controls(),
       );
       root.append(workspace(board));
@@ -154,7 +153,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
       board.append(feltEl(position, {
         handOptions: { marks: { cut: chosenTile } },
       }));
-      board.append(computingEl(`你打 ${faceText(chosenTile)}，計算 net EV 中…`));
+      board.append(computingEl(['你打 ', tileMark(chosenTile), '，評分中…']));
       root.append(workspace(board));
       return;
     }

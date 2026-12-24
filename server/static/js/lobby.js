@@ -1,4 +1,5 @@
 import { sparrowArt } from './sparrow-coach.js';
+import { tileFaceSvg } from './tile-faces.js';
 
 // Owner-selected game cards from the completed lobby study.
 const PATHS = {
@@ -11,12 +12,12 @@ const icon = name => `<span class="lobby-icon"><svg viewBox="0 0 32 32" fill="no
 // Original continuous round head/body silhouette, following the sparrow in
 // tile-faces.js. Redrawn with existing table pigments only, in five scenes.
 function illustration(scene) {
-  const tile = (x, y, angle = 0) => `<g transform="translate(${x} ${y}) rotate(${angle} 10 14)"><rect x="0" y="2" width="21" height="29" rx="4" fill="var(--wood)"/><rect width="21" height="28" rx="4" fill="var(--lacquer)" stroke="var(--ink)" stroke-width="1.2"/><path d="M7 8h7v10H7zM10.5 5v16" fill="none" stroke="var(--tool-red)" stroke-width="1.3"/></g>`;
+  const tile = (face, x, y, angle = 0) => `<g transform="translate(${x} ${y}) rotate(${angle} 11 15) scale(.235)">${tileFaceSvg(face, { stance: 'upright' }).innerHTML}<rect width="96" height="132" rx="11" stroke="var(--ink)" stroke-width="5"/></g>`;
   const props = [
-    `<path d="m46 96 49-19h82l39 19-38 23H87Z" fill="var(--felt-0)" stroke="var(--ink)" stroke-width="1.3"/>${tile(83, 79, -9)}${tile(108, 82)}${tile(133, 80, 7)}${tile(157, 77, 12)}`,
-    `${tile(73, 80, -14)}${tile(98, 77)}${tile(124, 78, 12)}<path d="m166 74 5-11 5 11m-5-11v20" fill="none" stroke="var(--ink)" stroke-width="2"/>`,
-    `<circle cx="75" cy="69" r="23" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/><path d="M75 54v15l10 6M68 40h14" fill="none" stroke="var(--ink)" stroke-width="2"/>${tile(102, 84, -7)}${tile(128, 84, 7)}`,
-    `<path d="m76 52 21 8v17c0 14-15 25-21 27-6-2-21-13-21-27V60Z" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/><path d="m66 76 7 7 14-17" fill="none" stroke="var(--ink)" stroke-width="2"/>${tile(119, 84, -6)}${tile(145, 84, 8)}`,
+    `<path d="m46 96 49-19h82l39 19-38 23H87Z" fill="var(--felt-0)" stroke="var(--ink)" stroke-width="1.3"/>${tile(27, 82, 77, -9)}${tile(9, 107, 80)}${tile(18, 132, 79, 6)}${tile(33, 157, 75, 12)}`,
+    `${tile(22, 72, 79, -14)}${tile(4, 98, 75)}${tile(13, 124, 77, 12)}<path d="m166 74 5-11 5 11m-5-11v20" fill="none" stroke="var(--ink)" stroke-width="2"/>`,
+    `<circle cx="75" cy="69" r="23" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/><path d="M75 54v15l10 6M68 40h14" fill="none" stroke="var(--ink)" stroke-width="2"/>${tile(32, 101, 82, -7)}${tile(15, 128, 82, 7)}`,
+    `<path d="m76 52 21 8v17c0 14-15 25-21 27-6-2-21-13-21-27V60Z" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/><path d="m66 76 7 7 14-17" fill="none" stroke="var(--ink)" stroke-width="2"/>${tile(8, 118, 82, -6)}${tile(20, 145, 82, 8)}`,
     '<path d="M72 83q23-7 48 4 23-12 48-5v31q-26-6-48 3-24-10-48-3Z" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/><path d="M120 88v27M83 92l25 2m-25 7 25 2m25-9 23-3m-23 12 23-3" fill="none" stroke="var(--ink)" stroke-width="1.4"/>',
   ][scene];
   return `<div class="lobby-art" aria-hidden="true"><svg viewBox="0 0 270 135" fill="none" xmlns="http://www.w3.org/2000/svg">
