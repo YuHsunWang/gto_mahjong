@@ -2,7 +2,7 @@
 
 import { seatRole } from './table.js';
 import { joined, tileEl, tileMark, tileProse } from './tiles.js';
-import { withCoach } from './sparrow-coach.js';
+import { withCoach } from './coach.js';
 import { choiceIsUnresolved } from './stats.js';
 
 export function publicEvidenceEl(decision) {
@@ -109,7 +109,7 @@ export function verdictEl(verdict, marginal, evDelta, text, {
   delta.className = 'delta';
   delta.textContent = unresolvedChoice ? '不計排名獎懲' : `預期淨得分差 ${fixed(evDelta)}`;
   el.append(badge, body, delta);
-  return withCoach(el, visualState);
+  return el;
 }
 
 // The verdict line for one graded decision; a pick inside an unresolved top
@@ -525,7 +525,7 @@ function headlineEl(grade, content) {
   }
   body.append(title, line);
   el.append(seal, body);
-  return withCoach(el, unresolved ? 'unresolved' : grade.verdict);
+  return withCoach(el, unresolved ? 'unresolved' : grade.verdict, body);
 }
 
 // The choices with their gap to the leader, best first. Each row is
@@ -623,8 +623,15 @@ export function reviewRailEl({
   showHandLoss = true,
 } = {}) {
   const rail = document.createElement('aside');
-  rail.className = 'review-rail';
+  rail.className = `review-rail${grade ? ' graded' : ''}`;
   rail.setAttribute('aria-label', '這一手的講評');
+
+  const folds = document.createElement('div');
+  folds.className = 'rail-folds';
+  // An opened section can start below the fold of the rail's own scroller.
+  folds.addEventListener('toggle', ({ target }) => {
+    if (target.open && target.parentElement === folds) rail.scrollTop = target.offsetTop;
+  }, true);
 
   if (grade) {
     const effectiveChosen = chosenTile ?? grade.chosen?.discard ?? null;
@@ -664,7 +671,7 @@ export function reviewRailEl({
         rankingState: grade.ranking_state || 'clear',
       }));
     }
-    if (numbers.length) rail.append(railDetailsEl('詳細數字', ...numbers));
+    if (numbers.length) folds.append(railDetailsEl('詳細數字', ...numbers));
   } else {
     const empty = document.createElement('p');
     empty.className = 'review-empty';
@@ -679,12 +686,13 @@ export function reviewRailEl({
     deal.textContent = `這副牌的編號：${seed}`;
     scope.push(deal);
   }
-  rail.append(
+  folds.append(
     railDetailsEl('這次練習的統計', qualitySummaryEl(session, metadata, {
       primaryLabel, primaryValue, showHandLoss,
     })),
     railDetailsEl('分數是怎麼算的', ...scope),
   );
+  rail.append(folds);
   return rail;
 }
 

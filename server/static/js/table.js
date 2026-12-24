@@ -354,13 +354,7 @@ export function handEl(handCounts, {
       badge.className = `tile-score ${score.band}`;
       badge.textContent = score.text;
       el.append(badge);
-      if (score.mine) {
-        const mine = document.createElement('span');
-        mine.className = 'tile-mine';
-        mine.textContent = '我';
-        el.append(mine);
-      }
-      el.setAttribute('aria-label', `${faceText(tile)} ${score.text}${score.mine ? ' 我' : ''}`);
+      el.setAttribute('aria-label', `${faceText(tile)} ${score.text}${score.mine ? '，你打的' : ''}`);
     }
     if (onDiscard) {
       el.addEventListener('click', () => {

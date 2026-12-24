@@ -81,7 +81,7 @@ def verdict_class(grade):
 
 
 def expected_pill(grade):
-    return "≈" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
+    return "≈ 無法區分" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
 
 
 READ_REVIEW = """() => {
@@ -184,8 +184,7 @@ def assert_review(page, grades, label):
     assert len(review["cells"]) == len(grades), (label, review["cells"])
     for number, (cell, grade) in enumerate(zip(review["cells"], grades), 1):
         verdict = verdict_class(grade)
-        text = "≈ 無法區分" if _tied(grade) else expected_pill(grade)
-        assert cell == {"state": verdict, "label": f"第 {number} 手，{text}", "color": review["colors"][verdict]}, cell
+        assert cell == {"state": verdict, "label": f"第 {number} 手，{expected_pill(grade)}", "color": review["colors"][verdict]}, cell
     return review
 
 

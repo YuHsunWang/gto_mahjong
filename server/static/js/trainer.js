@@ -3,7 +3,8 @@
 // sessionStorage so a page reload resumes the same hand.
 
 import { post, get, showError, randomSeed } from './api.js';
-import { joined, tileBackEl, tileEl, tileMark } from './tiles.js';
+import { portraitEl } from './coach.js';
+import { joined, tileEl, tileMark } from './tiles.js';
 import { feltEl, handEl, computingEl, discardHint, seatRole } from './table.js';
 import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
@@ -269,7 +270,7 @@ export function trainerScreen(root) {
       review(frame);
     });
     explain.classList.add('replay-explain');
-    card.append(details, explain);
+    card.append(details);
     layout.append(board, card);
 
     const controls = document.createElement('div');
@@ -291,7 +292,7 @@ export function trainerScreen(root) {
         showFrame(frame + 1);
       }, 1500);
     });
-    controls.append(prev, play, next);
+    controls.append(prev, play, next, explain);
 
     const timeline = document.createElement('div');
     timeline.className = 'replay-timeline';
@@ -299,7 +300,7 @@ export function trainerScreen(root) {
     timeline.setAttribute('aria-label', '牌譜時間軸');
     const verdicts = history.map(({ feedback: grade }) => choiceIsUnresolved(grade) ? 'unresolved' : grade.verdict);
     const cells = verdicts.map((verdict, index) => {
-      const cell = replayButton('', () => jump(index));
+      const cell = replayButton(String(index + 1), () => jump(index));
       cell.className = `replay-cell ${verdict}`;
       const label = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
       cell.setAttribute('aria-label', `第 ${index + 1} 手，${label}`);
@@ -359,7 +360,7 @@ export function trainerScreen(root) {
       const verdict = verdicts[frame];
       progress.textContent = `第 ${frame + 1} / ${history.length} 手`;
       pill.className = `replay-pill ${verdict}`;
-      pill.textContent = verdict === 'unresolved' ? '≈' : VERDICT_LABELS[verdict] || verdict;
+      pill.textContent = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
       choice.replaceChildren(...choiceLabel(decision, grade));
       recommendation.replaceChildren('模型建議：', ...recommendationLabel(decision, grade));
       prev.setAttribute('aria-disabled', String(frame === 0));
@@ -384,7 +385,7 @@ export function trainerScreen(root) {
       seed: state.seed,
       metadata: state,
     });
-    rail.append(publicEvidenceEl(frozen || state.decision));
+    rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
     shell.append(board, rail);
     return shell;
   }
@@ -458,12 +459,7 @@ export function trainerScreen(root) {
     note.className = 'note';
     note.textContent = '每一手都會馬上講評。這張桌子沒有花牌。';
 
-    const wall = document.createElement('div');
-    wall.className = 'deal-wall';
-    wall.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 16; i += 1) wall.append(tileBackEl());
-
-    wrap.append(title, grid, startButton, note, wall);
+    wrap.append(title, grid, startButton, note);
     return wrap;
   }
 
@@ -513,8 +509,10 @@ export function trainerScreen(root) {
   }
 
   function outcomeScreen(decision) {
-    const wrap = document.createElement('div');
+    const wrap = document.createElement('section');
     wrap.className = 'outcome';
+    const body = document.createElement('div');
+    body.className = 'outcome-body';
     const head = document.createElement('div');
     head.className = 'outcome-head';
     const headline = document.createElement('h2');
@@ -540,11 +538,12 @@ export function trainerScreen(root) {
       story.append(`${seatName(decision.winner)}胡牌，胡的是${seatName(decision.discarder)}${
         decision.robbed_kong ? '加槓' : '打'}的`, tileMark(decision.winning_tile), '。');
     }
-    wrap.append(head, story);
+    head.append(story);
+    body.append(head);
 
     const facts = [];
     if (decision.winner_hand && decision.score) {
-      wrap.append(handEl(decision.winner_hand, {
+      body.append(handEl(decision.winner_hand, {
         drawnTile: decision.winning_tile,
         melds: decision.winner_melds,
         meldDetails: decision.winner_meld_details,
@@ -570,7 +569,7 @@ export function trainerScreen(root) {
     const next = document.createElement('p');
     next.className = 'nexthand';
     next.textContent = facts.join('');
-    wrap.append(next);
+    body.append(next);
 
     const controls = document.createElement('div');
     controls.className = 'controls';
@@ -586,7 +585,8 @@ export function trainerScreen(root) {
       window.location.hash = '#/';
     });
     controls.append(again, quit);
-    wrap.append(controls);
+    // She smiles for the player's own win only.
+    wrap.append(portraitEl(decision.human_won ? 'best' : 'good'), body, controls);
     return wrap;
   }
 
