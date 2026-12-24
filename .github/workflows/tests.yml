@@ -68,9 +68,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          # tests/check_coach_browser.py reads an older commit with `git show`.
-          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

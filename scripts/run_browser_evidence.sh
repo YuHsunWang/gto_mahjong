@@ -18,7 +18,7 @@ OUT="${1:-artifacts/browser}"
 PY="${PYTHON:-python}"
 SHARED_PORT="${SHARED_PORT:-8870}"
 PER_CHECK_TIMEOUT="${PER_CHECK_TIMEOUT:-600}"
-KNOWN_FILE=scripts/browser_known_failures.tsv
+KNOWN_FILE="${KNOWN_FILE:-scripts/browser_known_failures.tsv}"
 [[ -r "$KNOWN_FILE" ]] || { echo "Cannot read $KNOWN_FILE" >&2; exit 1; }
 
 matches_failure() {

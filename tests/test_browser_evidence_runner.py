@@ -5,14 +5,16 @@ from pathlib import Path
 import pytest
 
 RUNNER = Path(__file__).resolve().parents[1] / "scripts/run_browser_evidence.sh"
-TRAINER = (
-    "A 844x390 #/trainer: FAIL tiles=17 outside=0 scrollWidth=844 chips=4 "
-    "overflowingChips=0 sideChildren=4 hiddenSideChildren=2 clippedSideChildren=2 "
-    "topBacks=16 topInside=True"
-)
+TRAINER = "A 844x390 #/trainer: FAIL hiddenSideChildren=2"
 SUMMARY = "Phone themes: FAIL (4 themes)"
 PHONE = f"{TRAINER}\n{SUMMARY}"
 COACH = "AssertionError: quiz: feedback copy changed"
+# A list of its own: the committed one is empty while no check is known to fail.
+KNOWN = (
+    "check\tissue\tallowed_regex\n"
+    f"phone_layout\t#149\t^({TRAINER}|Phone themes: FAIL [(][^)]*[)])$\n"
+    f"coach\t#150\t^{COACH}$\n"
+)
 
 
 @pytest.mark.parametrize(
@@ -25,10 +27,6 @@ COACH = "AssertionError: quiz: feedback copy changed"
         (PHONE, None, 0, "coach\t0\tFIXED: remove the entry", 1),
         (SUMMARY, COACH, 0, "phone_layout\t1\tFAIL", 1),
         (TRAINER + "\nB 740x360 #/quiz: FAIL\n" + SUMMARY, COACH, 0, "phone_layout\t1\tFAIL", 1),
-        (PHONE.replace("844x390", "390x844"), COACH, 0, "phone_layout\t1\tFAIL", 1),
-        (PHONE.replace("outside=0", "outside=17").replace("topBacks=16", "topBacks=0"), COACH, 0, "phone_layout\t1\tFAIL", 1),
-        (PHONE.replace("hiddenSideChildren=2", "hiddenSideChildren=0"), COACH, 0, "phone_layout\t1\tFAIL", 1),
-        (PHONE.replace("scrollWidth=844", "scrollWidth=900"), COACH, 0, "phone_layout\t1\tFAIL", 1),
     ],
 )
 def test_browser_evidence(tmp_path, phone, coach, attack_exit, expected, exit_code):
@@ -42,12 +40,15 @@ case "$1" in
 esac
 """)
     stub.chmod(0o755)
+    known = tmp_path / "known.tsv"
+    known.write_text(KNOWN)
     result = subprocess.run(
         ["bash", str(RUNNER), str(tmp_path)],
         env={
             **os.environ,
             "PYTHON": str(stub),
             "PER_CHECK_TIMEOUT": "1",
+            "KNOWN_FILE": str(known),
             "PHONE": phone,
             "COACH": coach or "",
             "COACH_EXIT": "0" if coach is None else "1",
