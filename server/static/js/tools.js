@@ -3,7 +3,7 @@
 import { post, showError } from './api.js';
 import { tileEl, parseCompact } from './tiles.js';
 import { computingEl } from './table.js';
-import { evDetailsEl, modelScopeEl, rankingBannerEl } from './feedback.js';
+import { candidateScopeText, evDetailsEl, modelScopeEl, rankingBannerEl } from './feedback.js';
 import { schemeParams, schemeToggle } from './scheme.js';
 
 function field(labelText, input, id) {
@@ -120,8 +120,7 @@ export function analyzeScreen(root) {
       caption.textContent = body.opponent
         ? `方案 ${body.scheme.id} · 剩餘摸牌回合 ${body.turns} · 對手聽牌估計 ${body.opponent.tenpai_estimate.toFixed(2)} · 棄和估計 ${body.opponent.fold_estimate.toFixed(2)}`
         : `方案 ${body.scheme.id} · 剩餘摸牌回合 ${body.turns} · 未提供對手狀態`;
-      const scope = body.exhaustive ? '全部合法打牌 reference' : 'production 信賴界篩選候選集';
-      caption.textContent += ` · ${scope}`;
+      caption.textContent += ` · ${candidateScopeText(body)}`;
       output.append(caption, modelScopeEl(body));
       const rankingBanner = rankingBannerEl({
         ranking_state: body.top1_vs_top2?.wording || 'clear',

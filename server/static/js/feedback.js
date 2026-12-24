@@ -4,6 +4,51 @@ import { faceText, tileEl } from './tiles.js';
 import { withCoach } from './sparrow-coach.js';
 import { choiceIsUnresolved } from './stats.js';
 
+export function publicEvidenceEl(decision) {
+  const section = document.createElement('details');
+  section.className = 'public-evidence';
+  const title = document.createElement('summary');
+  title.textContent = '逐家公開證據';
+  section.append(title);
+  const source = decision?.public_evidence;
+  const note = document.createElement('p');
+  note.textContent = '僅核對該家報聽後仍留在本人牌河的同牌；不代表對其他家安全。缺少完整可信來源或符合證據時：無法判定。';
+  section.append(note);
+  if (source?.complete === true && source.source === 'trainer_public_v1') {
+    const provenance = document.createElement('p');
+    provenance.textContent = `公開來源 ${source.scope} · 截止 #${source.cutoff}`;
+    section.append(provenance);
+  }
+  for (const opponent of decision?.position?.opponents || []) {
+    const group = document.createElement('div');
+    const heading = document.createElement('strong');
+    heading.textContent = `座位 ${opponent.seat}`;
+    group.append(heading);
+    const projected = source?.opponents?.find(o => o.seat === opponent.seat);
+    for (const [tile, count] of (decision?.position?.hand || []).entries()) {
+      if (!count) continue;
+      const row = projected?.candidates?.find(c => c.tile === tile);
+      const e = row?.evidence;
+      const proven = source?.source === 'trainer_public_v1' && source.complete === true
+        && typeof source.scope === 'string' && source.scope.length > 0
+        && row?.status === 'retained_post_declaration'
+        && e?.scope === source.scope && e.seat === opponent.seat && e.tile === tile
+        && e.declaration_event_id === projected.declaration_event_id
+        && Number.isInteger(e.declaration_event_id) && e.declaration_event_id > 0
+        && Number.isInteger(e.discard_event_id) && e.discard_event_id > e.declaration_event_id
+        && Number.isInteger(source.cutoff) && e.cutoff === source.cutoff
+        && e.discard_event_id <= source.cutoff;
+      const line = document.createElement('p');
+      line.textContent = `${faceText(tile)}：` + (proven
+        ? `報聽後本人牌河證據（宣告 #${e.declaration_event_id} → 棄牌 #${e.discard_event_id}；截止 #${e.cutoff}；${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`
+        : '無法判定');
+      group.append(line);
+    }
+    section.append(group);
+  }
+  return section;
+}
+
 export const VERDICT_LABELS = {
   best: '模型領先',
   good: '正確',
@@ -161,8 +206,8 @@ function defensePlanEl(entry) {
   const safe = document.createElement('div');
   const inventory = Array.isArray(plan.safe_inventory) ? plan.safe_inventory : [];
   safe.textContent = inventory.length
-    ? `已報聽對手的安全牌庫存：${inventory.map(faceText).join('、')}`
-    : '目前沒有可由報聽資訊確認的安全牌庫存。';
+    ? `對每一家已報聽對手均有報聽後牌河證據的安全牌庫存：${inventory.map(faceText).join('、')}（不代表對未報聽對手安全）`
+    : '目前沒有可由報聽資訊確認的安全牌庫存；不代表其他牌已確認安全。';
   box.append(title, list, safe);
   return box;
 }
@@ -278,6 +323,18 @@ export function bestLineEl(text) {
   el.className = 'bestline';
   el.textContent = text;
   return el;
+}
+
+export function candidateScopeText(metadata) {
+  const coverage = `已正式評估 ${metadata.evaluated_discard_count}/${metadata.legal_discard_count} 種合法打牌`;
+  const partial = metadata.evaluated_discard_count < metadata.legal_discard_count;
+  const selection = metadata.exhaustive || !partial
+    ? '全部合法打牌'
+    : 'pilot 信賴界篩選後取倖存候選的點估計前 K（不足 K 時改取全部候選的點估計前 K），必要時加防守首打';
+  const warning = partial
+    ? '；僅在已評估候選中排名，未評估牌可能更高；可勾選「評估全部合法打牌」重算'
+    : '';
+  return `${coverage}；${selection}${warning}（不含另列防守策略）。`;
 }
 
 export function modelScopeEl(metadata = null) {
