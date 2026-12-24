@@ -858,7 +858,7 @@ class ScoreRequest(SchemeRequest):
     melds: str = ""
     self_draw: bool = False
     last_tile: bool = False
-    menqing_self_draw_three: bool = False
+    menqing_self_draw_three: bool = True
     dealer: bool = False
     dealer_streak: int = 0
     migi: bool = False

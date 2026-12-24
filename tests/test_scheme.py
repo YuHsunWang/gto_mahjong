@@ -67,18 +67,17 @@ def test_known_four_tai_hand_is_7_or_13_in_core_settlement_and_cli(scheme, expec
         (0, 1, 2),
         (12, 13, 14),
         (24, 25, 26),
-        (29, 29, 29),
         (31, 31, 31),
+        (32, 32, 32),
     ]
     hand = parse_tiles("22z")
     tile = next(index for index, count in enumerate(parse_tiles("2z")) if count)
     score = score_hand(hand, melds, WinContext(tile))
-    assert score.total_tai == 4
+    assert score.total_tai == 4  # 全求人 1 + 獨聽 1 + 白 1 + 發 1
     assert score.value_in(scheme) == expected
 
     players = [Player("attack") for _ in range(4)]
-    # Winner sits North (seat 3): the South and West triplets match neither
-    # the seat wind nor the East round wind, so settlement adds no wind tai.
+    # The hand has no wind triplet, so settlement adds no wind tai.
     players[3].melds = melds
     deltas, value = _settlement(
         "ron", 3, 1, players, hand, tile, scheme=scheme,
@@ -95,7 +94,7 @@ def test_known_four_tai_hand_is_7_or_13_in_core_settlement_and_cli(scheme, expec
             "22z",
             "--score",
             "--my-melds",
-            "123m;456p;789s;333z;555z",
+            "123m;456p;789s;555z;666z",
             "--win-tile",
             "2z",
             "--scheme",
@@ -120,9 +119,9 @@ def test_known_four_tai_hand_is_7_or_13_in_core_settlement_and_cli(scheme, expec
             {
                 "ron_peer": ((0, 6, -6, 0), 6),
                 "ron_dealer_leg": ((-11, 11, 0, 0), 6),
-                "tsumo_non_dealer": ((-12, 26, -7, -7), 7),
+                "tsumo_non_dealer": ((-11, 23, -6, -6), 6),
                 "ron_dealer_win": ((11, 0, -11, 0), 11),
-                "tsumo_dealer_win": ((36, -12, -12, -12), 12),
+                "tsumo_dealer_win": ((33, -11, -11, -11), 11),
             },
         ),
         (
@@ -130,9 +129,9 @@ def test_known_four_tai_hand_is_7_or_13_in_core_settlement_and_cli(scheme, expec
             {
                 "ron_peer": ((0, 11, -11, 0), 11),
                 "ron_dealer_leg": ((-21, 21, 0, 0), 11),
-                "tsumo_non_dealer": ((-23, 49, -13, -13), 13),
+                "tsumo_non_dealer": ((-21, 43, -11, -11), 11),
                 "ron_dealer_win": ((21, 0, -21, 0), 21),
-                "tsumo_dealer_win": ((69, -23, -23, -23), 23),
+                "tsumo_dealer_win": ((63, -21, -21, -21), 21),
             },
         ),
     ],
@@ -187,13 +186,14 @@ def test_ev_rank_default_matches_scheme_3_1_and_differs_for_5_2():
     assert _top_net(five_two) > _top_net(three_one)
 
 
+@pytest.mark.parametrize('flag, three', [((), True), (('--no-menqing-self-draw-three',), False)])
 @pytest.mark.parametrize('self_draw, name', [(True, '海底撈月'), (False, '河底撈魚')])
-def test_cli_score_accepts_last_tile_and_menqing_option(self_draw, name):
+def test_cli_score_accepts_last_tile_and_menqing_option(self_draw, name, flag, three):
     args = [sys.executable, '-B', '-m', 'taimahjong', '111m456789p234s55789s',
-            '--score', '--win-tile', '2s', '--last-tile', '--menqing-self-draw-three']
+            '--score', '--win-tile', '2s', '--last-tile', *flag]
     if self_draw:
         args.append('--self-draw')
     result = subprocess.run(args, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert name in result.stdout
-    assert ('concealed self-draw bonus (門清自摸)' in result.stdout) == self_draw
+    assert ('concealed self-draw bonus (門清自摸)' in result.stdout) == (self_draw and three)

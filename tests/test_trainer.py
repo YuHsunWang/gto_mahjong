@@ -71,8 +71,69 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
     assert last.human_won
     payment_legs = 3 if outcome == "tsumo" else 1
     assert last.point_delta == ordinary.point_delta + payment_legs
-    menqing_bonus = 3 * int(menqing_three) if outcome == "tsumo" else 0
-    assert last.point_delta == default.point_delta + menqing_bonus
+    missing_bonus = 3 * int(not menqing_three) if outcome == "tsumo" else 0
+    assert default.point_delta == last.point_delta + missing_bonus
+
+
+def _deal_waiting_hand(monkeypatch, winner, draws):
+    """Give ``winner`` a hand waiting on 2s and stack the wall; nobody declares, bots discard what they draw."""
+    from random import Random
+    from types import SimpleNamespace
+
+    import taimahjong.selfplay as selfplay
+    import taimahjong.trainer as trainer
+    from taimahjong.tiles import parse_tiles
+
+    def tiles_of(text):
+        return [index for index, copies in enumerate(parse_tiles(text)) for _ in range(copies)]
+
+    waiting, scattered = tiles_of("111m456789p34s55789s"), tiles_of("147m147p147s1234567z")
+    hands = [waiting if seat == winner else scattered for seat in range(4)]
+
+    def stacked(_rng, tiles):
+        dealt = [hands[seat][index] for index in range(16) for seat in range(4)]
+        tiles[:] = list(reversed(draws)) + [0] * 14 + list(reversed(dealt))
+
+    monkeypatch.setattr(Random, "shuffle", stacked)
+    # The stacked wall is not a real deck, so skip the checks and advice that count its tiles.
+    monkeypatch.setattr(selfplay, "_assert_conservation", lambda *_: None)
+    monkeypatch.setattr(trainer, "_declaration_advice", lambda *_, **__: SimpleNamespace(should_declare=False))
+    for module in (selfplay, trainer):
+        monkeypatch.setattr(module, "_choose_discard", lambda _seat, drawn, *_, **__: (drawn, False))
+
+
+@pytest.mark.parametrize("winner, tai, name", [(0, 16, "天胡"), (1, 8, "地胡"), (3, 8, "地胡")])
+def test_winning_on_the_first_draw_scores_heavenly_or_earthly(monkeypatch, winner, tai, name):
+    """Owner's ruling (2026-12-24): live hands score 天胡/地胡, on the first draw only."""
+    from taimahjong.selfplay import play_game
+
+    blank, winning = 33, 19  # 7z helps nobody; 2s completes the waiting hand
+    _deal_waiting_hand(monkeypatch, winner, [blank] * winner + [winning] + [blank] * 8)
+    first = next(play_trainer(1, human_seat=winner))
+    items = {label: value for label, value in first.score.items if name in label}
+    assert list(items.values()) == [tai]
+    robot = play_game(1)
+    assert (robot.outcome, robot.winner, robot.value_units) == ("tsumo", winner, first.winner_value)
+
+    _deal_waiting_hand(monkeypatch, winner, [blank] * (winner + 4) + [winning] + [blank] * 8)
+    game = play_trainer(1, human_seat=winner)
+    next(game)
+    second = game.send(blank)
+    assert (second.outcome, second.winner) == ("tsumo", winner)
+    assert second.score.total_tai == first.score.total_tai - tai
+
+
+def test_a_call_or_kong_by_anyone_ends_the_first_draw_window():
+    from taimahjong.selfplay import Player, _is_first_draw
+
+    def table(**changes):
+        return [Player("attack", **(changes if seat == 2 else {})) for seat in range(4)]
+
+    assert _is_first_draw(table(), 1)
+    assert _is_first_draw(table(discards=1), 1)  # another seat's plain discard does not matter
+    assert not _is_first_draw(table(discards=1), 2)
+    assert not _is_first_draw(table(melds=[(0, 0, 0)]), 1)
+    assert not _is_first_draw(table(kongs=[(0, True)]), 1)
 
 
 def _play(seed, pick, call_pick=lambda decision: None):
@@ -783,9 +844,9 @@ def test_trainer_ev_preserves_concealed_kong_for_menqing_tai():
 
     # play_trainer(1) seat 0 is the dealer, and _score_value scores as a self-draw,
     # Its concealed East kong now also earns the real seat-wind tai:
-    # 莊家1 + 門清1 + 自摸1 + 東風1 = 4 tai => 底3台1 value 7.
+    # 莊家1 + 門清自摸3 + 東風1 = 5 tai => 底3台1 value 8.
     # Disguising the kong as an exposed meld would lose 門清 and drop this to 6.
-    assert _score_value(hand, win_tile, _score_template(position)) == 7
+    assert _score_value(hand, win_tile, _score_template(position)) == 8
 
 
 def test_human_added_kong_can_be_robbed_and_skip_reaches_discard(monkeypatch):

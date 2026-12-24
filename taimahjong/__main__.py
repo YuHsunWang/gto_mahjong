@@ -189,7 +189,7 @@ def main() -> None:
     parser.add_argument("--win-tile", help="winning tile for --score, e.g. 3z")
     parser.add_argument("--self-draw", action="store_true", help="the win was by self-draw (自摸)")
     parser.add_argument("--last-tile", action="store_true", help="last live draw or its immediate discard (海底撈月/河底撈魚)")
-    parser.add_argument("--menqing-self-draw-three", action="store_true", help="score 門清自摸 as 3 tai total (default: 2)")
+    parser.add_argument("--menqing-self-draw-three", action=argparse.BooleanOptionalAction, default=True, help="score 門清自摸 as 3 tai total; the --no- form scores 2")
     parser.add_argument("--dealer", action="store_true", help="the winner is the dealer (莊家)")
     parser.add_argument("--streak", type=int, default=0, help="dealer repeat count for 連莊拉莊 (default: 0)")
     parser.add_argument("--migi", action="store_true", help="the winner had declared tenpai (migi)")

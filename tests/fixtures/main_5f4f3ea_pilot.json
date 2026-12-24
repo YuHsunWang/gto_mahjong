@@ -14,42 +14,42 @@
     "calibration": false,
     "exhaustive": false
   },
-  "ranking_sha256": "a1287357b692163bfada23b7f2399351d2be16d74c12606f574ecc5c6077ed0c",
+  "ranking_sha256": "cd6c5f186ae85983924920ce900501be0b354fe84c6b4b47cc78bdd47a8ed1ca",
   "ranking_summary": [
     {
       "discard": 8,
       "is_fold": false,
-      "net_ev": 3.575,
+      "net_ev": 3.2,
       "sample_count": 40
     },
     {
       "discard": 0,
       "is_fold": false,
-      "net_ev": 1.875,
+      "net_ev": 1.85,
       "sample_count": 40
     },
     {
       "discard": 9,
       "is_fold": false,
-      "net_ev": 0.0,
+      "net_ev": -0.1,
       "sample_count": 40
     },
     {
       "discard": 24,
       "is_fold": false,
-      "net_ev": -0.075,
+      "net_ev": -0.25,
       "sample_count": 40
     },
     {
       "discard": 22,
       "is_fold": false,
-      "net_ev": -1.45,
+      "net_ev": -1.55,
       "sample_count": 40
     },
     {
       "discard": 8,
       "is_fold": true,
-      "net_ev": 4.075,
+      "net_ev": 3.7,
       "sample_count": 40
     }
   ],

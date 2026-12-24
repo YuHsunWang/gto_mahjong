@@ -72,7 +72,7 @@ class RulesConfig:
     dealer_continues_on_draw: bool = True
     dealer_continues_on_win: bool = True
     earthly_by_ron: bool = False
-    menqing_self_draw_three: bool = False
+    menqing_self_draw_three: bool = True
 
     def __post_init__(self) -> None:
         if not self.rules_id:

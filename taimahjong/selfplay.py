@@ -685,6 +685,14 @@ def _cached_score_hand(
     return score_hand(winning_hand, melds, context, kongs=kongs)
 
 
+def _is_first_draw(players: list[Player], seat: int) -> bool:
+    """Whether a live draw by ``seat`` now is its first, with no call or kong by anyone.
+
+    A win on it is 天胡 for the dealer and 地胡 for the others.
+    """
+    return players[seat].discards == 0 and not any(player.melds or player.kongs for player in players)
+
+
 def _settlement(
     outcome: str,
     winner: int | None,
@@ -698,11 +706,14 @@ def _settlement(
     robbed_kong: bool = False,
     wall_remaining: int | None = None,
     rules: RulesConfig = DEFAULT_RULES,
+    first_draw: bool = False,
 ) -> tuple[tuple[int, int, int, int], int]:
     """Score a terminal game using M5a, with deliberate bot-table omissions.
 
-    No heavenly/earthly values or dealer payment doubling are
-    modeled.  Ron is paid solely by the actual discarder; tsumo uses
+    ``first_draw`` marks a self-draw that :func:`_is_first_draw` accepts and adds
+    天胡/地胡. Played hands set it; EV rollouts leave it out, because only about
+    1 deal in 1.3 million is complete on its first draw. No dealer payment doubling
+    is modeled.  Ron is paid solely by the actual discarder; tsumo uses
     Taiwanese three-opponent equal payments. ``wall_remaining`` counts live
     tiles after a normal draw (excluding the dead wall); omit it for kong
     replacements and discards following calls rather than a live draw.
@@ -732,6 +743,8 @@ def _settlement(
             kong_bloom=kong_bloom,
             robbed_kong=robbed_kong,
             last_tile=wall_remaining == 0 and not robbed_kong,
+            heavenly=first_draw and dealer_won,
+            earthly=first_draw and not dealer_won,
             rules=rules,
         ),
         tuple(players[winner].kongs),
@@ -947,7 +960,7 @@ def play_game(
             _assert_conservation(players, wall, dead)
             if _cached_shanten(tuple(player.hand), _declared(player)) == -1:
                 winning_hand = tuple(player.hand)
-                points, value = _settlement("tsumo", current, None, players, winning_hand, drawn_tile, dealer_streak, config.scheme, wall_remaining=len(wall), rules=rules)
+                points, value = _settlement("tsumo", current, None, players, winning_hand, drawn_tile, dealer_streak, config.scheme, wall_remaining=len(wall), rules=rules, first_draw=_is_first_draw(players, current))
                 return GameResult(
                     events, "tsumo", current, None, actions, winning_hand, _declared(player), points, value,
                     dealer_streak, _dealer_leg_premium("tsumo", current, None, dealer_streak, config.scheme),

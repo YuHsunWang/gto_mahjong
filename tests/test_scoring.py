@@ -28,10 +28,10 @@ def test_full_flush_all_triplets_five_concealed_self_draw():
     assert "five concealed triplets (五暗刻)" in names
     assert "concealed hand (門清)" in names
     assert "self-draw (自摸)" in names
-    # waits were 3m/6m/7m, so no single-wait tai; total 8+4+8+1+1
+    # waits were 3m/6m/7m, so no single-wait tai; total 8+4+8+3 (門清自摸)
     assert "single wait (獨聽)" not in names
-    assert result.total_tai == 22
-    assert result.value_units == 25
+    assert result.total_tai == 23
+    assert result.value_units == 26
 
 
 def test_pinghu_all_runs_ron():
@@ -42,6 +42,14 @@ def test_pinghu_all_runs_ron():
     assert result.total_tai == 3
 
 
+def test_pinghu_needs_a_win_on_a_discard():
+    # Owner's table (2026-12-24): the same hand drawn by oneself is not 平胡.
+    hand = parse_tiles("123456789m123p11678s")
+    result = score_hand(hand, (), WinContext(winning_tile=_tile("6s"), self_draw=True))
+    assert "all runs (平胡)" not in _names(result)
+    assert result.total_tai == 3  # 門清自摸
+
+
 def test_ron_completed_triplet_is_not_concealed():
     hand = parse_tiles("111222333m44455p567s")
     ron = score_hand(hand, (), WinContext(winning_tile=_tile("4p")))
@@ -50,7 +58,7 @@ def test_ron_completed_triplet_is_not_concealed():
 
     tsumo = score_hand(hand, (), WinContext(winning_tile=_tile("4p"), self_draw=True))
     assert "four concealed triplets (四暗刻)" in _names(tsumo)
-    assert tsumo.total_tai == 7  # 門清 1 + 自摸 1 + 四暗刻 5
+    assert tsumo.total_tai == 8  # 門清自摸 3 + 四暗刻 5
 
 
 def test_kind_used_up_by_own_kong_is_not_a_second_wait():
@@ -66,11 +74,12 @@ def test_all_called_single_wait_ron():
     hand = parse_tiles("22z")
     result = score_hand(hand, melds, WinContext(winning_tile=_tile("2z")))
     names = _names(result)
-    assert "all called (全求人)" in names
-    assert "single wait (獨聽)" in names
+    # Owner's table (2026-12-24): 全求人 is 2 tai in all, its own 1 plus the 單吊.
+    items = dict(result.items)
+    assert items["all called (全求人)"] + items["single wait (獨聽)"] == 2
     assert "dragon triplets x1 (三元牌刻)" in names
     assert "concealed hand (門清)" not in names
-    assert result.total_tai == 4
+    assert result.total_tai == 3
 
 
 def test_open_kong_counts_as_exposed_set_for_all_called():
@@ -123,8 +132,8 @@ def test_big_winds_all_honors():
     assert "all triplets (碰碰胡)" in names
     assert "five concealed triplets (五暗刻)" in names
     assert "single wait (獨聽)" in names
-    # 16+16+4+8+1(白刻)+1(門清)+1(自摸)+1(獨聽)
-    assert result.total_tai == 48
+    # 16+16+4+8+1(白刻)+3(門清自摸)+1(獨聽)
+    assert result.total_tai == 49
 
 
 def test_big_dragons_half_flush():
@@ -279,7 +288,7 @@ def test_kong_bloom_on_self_draw_adds_one_tai():
     assert "kong bloom (槓上開花)" in names
     assert "concealed hand (門清)" in names  # a concealed kong keeps 門清
     assert "self-draw (自摸)" in names
-    assert result.total_tai == 3  # 門清1 + 自摸1 + 槓上開花1 (waits 2s/5s, no 獨聽)
+    assert result.total_tai == 4  # 門清自摸3 + 槓上開花1 (waits 2s/5s, no 獨聽)
 
 
 def test_robbing_the_kong_on_ron_adds_one_tai_and_open_kong_breaks_menqing():
@@ -343,20 +352,16 @@ def test_last_tile_adds_one_tai_only_when_flagged(self_draw, name):
     assert last.total_tai == ordinary.total_tai + 1
 
 
-def test_menqing_self_draw_is_two_by_default_three_when_enabled():
+def test_menqing_self_draw_is_three_by_default_two_when_disabled():
     hand = parse_tiles('111m456789p234s55789s')
     context = WinContext(_tile('2s'), self_draw=True)
+    two = replace(DEFAULT_RULES, menqing_self_draw_three=False)
     default = score_hand(hand, (), context)
-    enabled = score_hand(hand, (), replace(
-        context, rules=replace(DEFAULT_RULES, menqing_self_draw_three=True),
-    ))
-    assert default.total_tai == 2
-    assert enabled.total_tai == 3
+    assert default.total_tai == 3
+    assert score_hand(hand, (), replace(context, rules=DEFAULT_RULES)) == default
+    assert score_hand(hand, (), replace(context, rules=two)).total_tai == 2
     ron = score_hand(hand, (), replace(context, self_draw=False))
-    assert score_hand(hand, (), replace(
-        context, self_draw=False,
-        rules=replace(DEFAULT_RULES, menqing_self_draw_three=True),
-    )) == ron
+    assert score_hand(hand, (), replace(context, self_draw=False, rules=two)) == ron
 
 
 def test_open_hand_does_not_receive_menqing_self_draw_bonus():
@@ -364,7 +369,7 @@ def test_open_hand_does_not_receive_menqing_self_draw_bonus():
     context = WinContext(_tile('2s'), self_draw=True)
     melds = ((0, 1, 2),)
     assert score_hand(hand, melds, context) == score_hand(hand, melds, replace(
-        context, rules=replace(DEFAULT_RULES, menqing_self_draw_three=True),
+        context, rules=replace(DEFAULT_RULES, menqing_self_draw_three=False),
     ))
 
 
@@ -377,8 +382,8 @@ def test_concealed_kong_keeps_menqing_self_draw_bonus():
     hand = parse_tiles('456789p234s55789s')
     context = WinContext(_tile('2s'), self_draw=True)
     kongs = ((_tile('1m'), True),)
-    plain = score_hand(hand, (), context, kongs=kongs)
-    enabled = score_hand(hand, (), replace(
-        context, rules=replace(DEFAULT_RULES, menqing_self_draw_three=True),
+    default = score_hand(hand, (), context, kongs=kongs)
+    disabled = score_hand(hand, (), replace(
+        context, rules=replace(DEFAULT_RULES, menqing_self_draw_three=False),
     ), kongs=kongs)
-    assert enabled.total_tai == plain.total_tai + 1
+    assert default.total_tai == disabled.total_tai + 1

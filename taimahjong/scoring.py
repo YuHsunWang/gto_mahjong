@@ -1,6 +1,6 @@
 """Deterministic tai (台) scoring for completed Taiwanese 16-tile hands.
 
-House rules encoded (2026-07-17):
+House rules encoded (2026-07-17; 平胡, 全求人 and 門清自摸 revised by the owner 2026-12-24):
 - Money ratio: one base (底) equals ``BASE_UNITS`` tai (e.g. 300/100).
 - Standard Taiwanese tai table; every value is a module constant so a
   different house table only needs constant edits.
@@ -13,8 +13,10 @@ Documented stacking choices (adjust constants if the house disagrees):
 - Individual dragon triplet tai does not stack with 小三元/大三元; round/seat
   wind tai does not stack with 小四喜/大四喜.
 - 字一色 stacks with 碰碰胡 and concealed-triplet tai.
-- 平胡 requires all runs, a non-honor pair and a multi-kind wait; it may
-  stack with self-draw.
+- 平胡 requires all runs, a non-honor pair, a multi-kind wait and a win on a
+  discard; a self-drawn hand never scores it.
+- 全求人 is worth 2 tai in total: 1 of its own plus the single wait it always has.
+- 門清自摸 is worth 3 tai in total: 門清 1, 自摸 1 and 1 for having both.
 - Only the highest concealed-triplet tier (三/四/五暗刻) is counted.
 """
 
@@ -40,7 +42,7 @@ LAST_TILE_TAI = 1
 MENQING_SELF_DRAW_TAI = 3
 SINGLE_WAIT_TAI = 1
 PINGHU_TAI = 2
-ALL_CALLED_TAI = 2
+ALL_CALLED_TAI = 1  # always joined by SINGLE_WAIT_TAI, so 2 in total
 THREE_CONCEALED_TAI = 2
 FOUR_CONCEALED_TAI = 5
 FIVE_CONCEALED_TAI = 8
@@ -296,8 +298,8 @@ def _score_decomposition(
         items.append(("concealed hand (門清)", MENQING_TAI))
     if context.self_draw:
         items.append(("self-draw (自摸)", SELF_DRAW_TAI))
-    if (concealed_hand and context.self_draw and context.rules is not None
-            and context.rules.menqing_self_draw_three):
+    if (concealed_hand and context.self_draw
+            and (context.rules is None or context.rules.menqing_self_draw_three)):
         items.append(("concealed self-draw bonus (門清自摸)",
                       MENQING_SELF_DRAW_TAI - MENQING_TAI - SELF_DRAW_TAI))
     if context.last_tile:
@@ -315,7 +317,8 @@ def _score_decomposition(
     if len(meld_sets) + open_kong_count == 5 and not concealed_kong_count and not context.self_draw:
         items.append(("all called (全求人)", ALL_CALLED_TAI))
 
-    if all(kind == "run" for kind, _ in all_sets) and pair < 27 and not single_wait:
+    if (all(kind == "run" for kind, _ in all_sets) and pair < 27
+            and not single_wait and not context.self_draw):
         items.append(("all runs (平胡)", PINGHU_TAI))
     if all(kind == "tri" for kind, _ in all_sets):
         items.append(("all triplets (碰碰胡)", ALL_TRIPLETS_TAI))

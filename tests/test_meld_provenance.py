@@ -38,7 +38,7 @@ def test_bare_triples_keep_public_scoring_danger_and_ev_results():
     bare_score = score_hand(
         parse_tiles("22z"), bare_scoring_melds, WinContext(winning_tile=28),
     )
-    assert bare_score.total_tai == 4
+    assert bare_score.total_tai == 3
     assert score_hand(
         parse_tiles("22z"), rich_scoring_melds, WinContext(winning_tile=28),
     ) == bare_score

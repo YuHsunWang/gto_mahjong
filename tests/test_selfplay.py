@@ -256,7 +256,7 @@ def test_valuable_hand_pushes_where_equal_speed_cheap_hand_folds(monkeypatch):
     )
     monkeypatch.setattr(selfplay, "danger_score", lambda tile, *args: SimpleNamespace(score=float(tile == 0)))
     monkeypatch.setattr(selfplay, "_default_calibration", lambda: SimpleNamespace(deal_in_probability=lambda danger: 0.05 * danger))
-    monkeypatch.setattr(selfplay, "opponent_value_estimate", lambda *args: 20.0)
+    monkeypatch.setattr(selfplay, "opponent_value_estimate", lambda *args: 23.0)
     monkeypatch.setattr(selfplay, "_tenpai_factor", lambda *args: 1.0)
     choices = []
     for wind in ("444", "222"):
@@ -695,9 +695,9 @@ def test_settlement_cache_keeps_menqing_rule_options_separate():
     hand = parse_tiles('111m456789p234s55789s')
     args = ('tsumo', 1, None, players, hand, 19)
     _, plain = _settlement(*args)
-    _, enabled = _settlement(*args, rules=replace(DEFAULT_RULES, menqing_self_draw_three=True))
+    _, disabled = _settlement(*args, rules=replace(DEFAULT_RULES, menqing_self_draw_three=False))
     _, again = _settlement(*args)
-    assert enabled == plain + 1
+    assert disabled == plain - 1
     assert again == plain
 
 
@@ -786,15 +786,15 @@ def test_own_win_value_concealed_self_draw_option_increases_income(shanten_after
     waits = dict(selfplay._cached_ukeire(post, 0, (0,) * 34))
     analysis = selfplay.DiscardAnalysis(0, shanten_after, waits, sum(waits.values()))
     ordinary = selfplay._own_win_value(1, player, post, analysis, 0, selfplay.DEFAULT_SCHEME)
-    enabled = selfplay._own_win_value(
+    disabled = selfplay._own_win_value(
         1, player, post, analysis, 0, selfplay.DEFAULT_SCHEME,
-        rules=replace(DEFAULT_RULES, menqing_self_draw_three=True),
+        rules=replace(DEFAULT_RULES, menqing_self_draw_three=False),
     )
-    assert enabled - ordinary == pytest.approx(1.5 * selfplay.DEFAULT_SCHEME.tai_units)
+    assert ordinary - disabled == pytest.approx(1.5 * selfplay.DEFAULT_SCHEME.tai_units)
 
 
 def test_play_game_passes_active_rules_to_own_win_value(monkeypatch):
-    rules = replace(DEFAULT_RULES, menqing_self_draw_three=True)
+    rules = replace(DEFAULT_RULES, menqing_self_draw_three=False)
     original = selfplay._own_win_value
     seen = []
 

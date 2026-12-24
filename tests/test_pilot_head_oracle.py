@@ -6,7 +6,10 @@ in external scratch with only that archive on sys.path (no branch switching,
 no function adapters). JSON SHA256 uses sorted keys and separators (',', ':').
 World digests cover every dataclass field, including hidden hands, wall,
 stratum and terminal seed. The ranking from archived main on Python 3.13
-is frozen separately, with the original digest retained to verify provenance.
+is frozen separately, with its digest retained to verify provenance.
+The ranking was frozen again on 2026-12-24, when the owner corrected three tai
+rules (平胡, 全求人, 門清自摸). With only those rules put back, that commit still
+reproduced the original 5f4f3ea ranking exactly. The worlds never changed.
 All ranking fields are checked except safe_inventory: #139 intentionally
 changes that report. Only the three uncertainty floats allow up to four ULPs
 for the observed difference in summation across Python versions.

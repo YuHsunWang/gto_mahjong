@@ -86,8 +86,10 @@ def tai(concealed, melds, kongs, win, *, tsumo, dealer, streak=0, declared=False
     flat = (16 if heavenly else 0) + (8 if earthly else 0) + (8 if declared else 0)
     flat += (1 + 2 * streak if dealer else 0) + (1 if menqing else 0) + (1 if tsumo else 0)
     flat += (1 if last else 0) + (1 if bloom else 0) + (1 if robbed else 0) + (1 if single else 0)
+    if menqing and tsumo:
+        flat += 1  # 門清自摸 is 3 in all
     if len(melds) + len(open_kongs) == 5 and not tsumo:
-        flat += 2
+        flat += 1  # 全求人 is 2 in all: its wait is always single
 
     everything = owned(concealed, melds, kongs)
     suits = {t // 9 for t in range(27) if everything[t]}
@@ -111,7 +113,7 @@ def tai(concealed, melds, kongs, win, *, tsumo, dealer, streak=0, declared=False
             score += {3: 2, 4: 5, 5: 8}.get(hidden, 0)
             every = list(sets) + open_sets + [("T", t) for t in hidden_kongs + open_kongs]
             triplets = {t for kind, t in every if kind == "T"}
-            if not triplets and pair < 27 and not single:
+            if not triplets and pair < 27 and not single and not tsumo:
                 score += 2
             if len(triplets) == 5:
                 score += 4

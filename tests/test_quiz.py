@@ -325,7 +325,7 @@ def test_quiz_cli_noninteractive_prints_best_verdict(position):
 
 @pytest.mark.parametrize("rank", [_rank_cached, _display_rank_cached])
 @pytest.mark.parametrize("wall_remaining,last_tile_bonus", [(17, 0), (1, 1)])
-@pytest.mark.parametrize("seat,ordinary_value", [(1, 5), (2, 6)])
+@pytest.mark.parametrize("seat,ordinary_value", [(1, 6), (2, 7)])
 def test_quiz_rank_preserves_west_wind_and_real_wall_end(monkeypatch, rank, wall_remaining, last_tile_bonus, seat, ordinary_value):
     from taimahjong import ev
     from taimahjong.analysis import DEFAULT_ANALYSIS_CONTEXT

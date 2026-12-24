@@ -71,9 +71,9 @@ def test_part0_confirmed_scoring_totals():
     assert score_hand(dragons, (), WinContext(_tile("2z"))).total_tai == 19
     assert score_hand(dragons, (), WinContext(_tile("2z"), round_wind=_tile("1z"), seat_wind=_tile("1z"))).total_tai == 21
     winds = parse_tiles("111222333444555z66z")
-    assert score_hand(winds, (), WinContext(_tile("6z"), self_draw=True)).total_tai == 48
+    assert score_hand(winds, (), WinContext(_tile("6z"), self_draw=True)).total_tai == 49
     melds = [(0, 1, 2), (12, 13, 14), (24, 25, 26), (27, 27, 27), (31, 31, 31)]
-    assert score_hand(parse_tiles("22z"), melds, WinContext(_tile("2z"))).total_tai == 4
+    assert score_hand(parse_tiles("22z"), melds, WinContext(_tile("2z"))).total_tai == 3
 
 
 def test_ev_rank_is_seed_deterministic_and_net_ev_is_signed_payment_mean():
@@ -661,18 +661,18 @@ def test_ev_simulation_threads_scheme_and_cache_keeps_scheme_specific_discard():
     finally:
         monkeypatch.undo()
 
-    assert (three_one.net_ev, five_two.net_ev) == (6.0, 11.0)
+    assert (three_one.net_ev, five_two.net_ev) == (7.0, 13.0)
     assert winning_schemes == [SCHEME_3_1, SCHEME_5_2]
     assert policy_schemes == [SCHEME_3_1, SCHEME_5_2]
 
-    current = parse_tiles("33345777m333667778s")
+    current = parse_tiles("444m334678999p45666s")
     remaining = (
-        2, 4, 0, 2, 1, 3, 1, 2, 4, 4, 1, 1, 0, 3, 3, 2, 4,
-        2, 2, 0, 1, 4, 3, 0, 0, 3, 2, 4, 2, 1, 2, 3, 2, 1,
+        2, 1, 2, 1, 2, 1, 2, 1, 1, 3, 2, 1, 3, 2, 1, 0, 0,
+        1, 2, 2, 2, 2, 1, 0, 2, 4, 3, 4, 1, 1, 4, 4, 2, 3,
     )
     _greedy_discard.cache_clear()
-    assert _greedy_discard(current, remaining, 0, SCHEME_3_1) == (24, 0)
-    assert _greedy_discard(current, remaining, 0, SCHEME_5_2) == (25, 0)
+    assert _greedy_discard(current, remaining, 0, SCHEME_3_1) == (11, 0)
+    assert _greedy_discard(current, remaining, 0, SCHEME_5_2) == (12, 0)
 
 
 def test_remaining_draws_uses_live_wall_and_four_seats():
@@ -1118,7 +1118,7 @@ def test_production_world_preserves_actor_seat_wind(seat):
     world = ev._sample_production_world(hand, (0,) * 34, opponents, 0, context, 13)
     assert tuple(world.players[seat].hand) == hand
     _, value = _settlement("tsumo", acting, None, list(world.players), hand, 0)
-    assert value == (6 if seat == 2 else 5)
+    assert value == (7 if seat == 2 else 6)
 
 
 @pytest.mark.parametrize("live_wall", [1, 2, 3, 17])
