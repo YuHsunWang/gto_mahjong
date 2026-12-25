@@ -23,7 +23,7 @@ from scripts.check_phone_layout import ROOT, wait_for_server
 WINDS = {0: "東南西北", 1: "北東南西", 2: "西北東南", 3: "南西北東"}
 # The player sits this many seats after the dealer (the old select's values).
 HUMAN_SEAT = {0: 0, 1: 3, 2: 2, 3: 1}
-SEAT_TAGS = {0: "莊家（你自己做莊）", 1: "莊的下家", 2: "莊的對家", 3: "莊的上家"}
+SEATS = ("bottom", "right", "top", "left")
 
 
 def main():
@@ -53,25 +53,18 @@ def main():
                         winds = "".join(seat.locator(".seat-pick-wind").inner_text() for seat in seats)
                         assert winds == WINDS[dealer], (dealer, winds)
                         page.locator("#tr-seed").fill("1")
-                        less = page.get_by_role("button", name="少一次")
-                        more = page.get_by_role("button", name="多一次")
-                        # aria-disabled at the limits; force the click to prove the clamp holds.
-                        less.click(force=True)
-                        assert page.locator("#tr-streak").inner_text() == "0"
-                        for _ in range(dealer * 3):
-                            more.click(force=True)
-                        streak = min(8, dealer * 3)
-                        assert page.locator("#tr-streak").inner_text() == str(streak)
                         with page.expect_response(lambda r: r.url.endswith("/api/trainer/new"), timeout=180000) as new:
                             page.get_by_role("button", name="開始新局").click()
                         sent = json.loads(new.value.request.post_data)
                         assert sent["seed"] == 1 and sent["human_seat"] == HUMAN_SEAT[dealer], sent
-                        assert sent["dealer_streak"] == streak, sent
+                        assert sent["dealer_streak"] == 0, "a new table starts without a streak"
                         assert new.value.ok and new.value.json()["human_seat"] == HUMAN_SEAT[dealer]
                         page.locator(".seat--bottom .handrow .tile").first.wait_for(timeout=180000)
-                        assert SEAT_TAGS[HUMAN_SEAT[dealer]] in page.locator(".topbar .mode-tag").inner_text()
+                        shown = [page.locator(f".seat-wind--{side}").get_attribute("aria-label") for side in SEATS]
+                        assert [label.split("，")[1] for label in shown] == [f"{wind}家" for wind in winds], (winds, shown)
+                        assert [i for i, label in enumerate(shown) if label.endswith("莊家")] == [dealer], shown
                         assert not errors, errors
-                        print(f"dealer={dealer}: PASS winds={winds} human_seat={sent['human_seat']} streak={streak}", flush=True)
+                        print(f"dealer={dealer}: PASS winds={winds} human_seat={sent['human_seat']}", flush=True)
                     finally:
                         context.close()
             finally:

@@ -3,47 +3,48 @@
 // sessionStorage so a page reload resumes the same hand.
 
 import { post, get, showError, randomSeed } from './api.js';
-import { tileEl, tileBackEl } from './tiles.js';
-import { feltEl, handEl, computingEl, faceText } from './table.js';
+import { joined, tileBackEl, tileEl, tileMark } from './tiles.js';
+import { feltEl, handEl, computingEl, discardHint, seatRole } from './table.js';
 import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeToggle, schemeParams } from './scheme.js';
+import { withCoach } from './sparrow-coach.js';
 
 const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
-const SEAT_LABELS = { 0: '莊家（你自己做莊）', 1: '莊的下家', 2: '莊的對家', 3: '莊的上家' };
+const SEAT_LABELS = { 0: '莊家', 1: '莊的下家', 2: '莊的對家', 3: '莊的上家' };
 
 function callLabel(option) {
   return (option.kind === 'pon' ? '碰' : '吃');
 }
 
+// The labels below are lists of text and drawn tiles, ready for append().
 function kongLabel(option) {
-  return (option.kind === 'concealed' ? '暗槓 ' : '加槓 ') + faceText(option.tile);
+  return [option.kind === 'concealed' ? '暗槓 ' : '加槓 ', tileMark(option.tile)];
 }
 
-function optionChoiceText(decision, choice) {
+function optionLabel(decision, choice) {
   const isCall = decision.type === 'call';
-  if (choice === null) return isCall ? '過（不鳴）' : '不槓';
+  if (choice === null) return [isCall ? '過（不鳴）' : '不槓'];
   const option = decision.options[choice];
-  return isCall ? `${callLabel(option)} ${option.meld.map(faceText).join('')}` : kongLabel(option);
+  return isCall ? [`${callLabel(option)} `, ...option.meld.map(tileMark)] : kongLabel(option);
 }
 
-function choiceTextFor(decision, feedback) {
-  if (feedback.kind === 'discard') return `你打 ${faceText(feedback.chosen_tile)}`;
-  return `你選擇：${optionChoiceText(decision, feedback.choice)}`;
+function choiceLabel(decision, feedback) {
+  if (feedback.kind === 'discard') return ['你打 ', tileMark(feedback.chosen_tile)];
+  return ['你選擇：', ...optionLabel(decision, feedback.choice)];
 }
 
-function recommendationText(decision, grade) {
+function recommendationLabel(decision, grade) {
   const ranked = (grade.ranking_state || 'clear') === 'clear';
   if (grade.kind === 'discard') {
     const pair = grade.top1_vs_top2;
-    return !ranked && pair
-      ? [pair.top_discard, pair.runner_up_discard].map(faceText).join(' ≈ ')
-      : faceText(grade.best.discard);
+    const tiles = !ranked && pair ? [pair.top_discard, pair.runner_up_discard] : [grade.best.discard];
+    return joined(tiles.map((tile) => [tileMark(tile)]), ' ≈ ');
   }
   const tied = grade.indistinguishable_indices;
   const choices = !ranked && tied?.length > 1 ? tied : [grade.best_index];
-  return choices.map((choice) => optionChoiceText(decision, choice)).join(' ≈ ');
+  return joined(choices.map((choice) => optionLabel(decision, choice)), ' ≈ ');
 }
 
 // Same branch order as the server's TrainerOutcome.headline, shortened.
@@ -90,14 +91,7 @@ export function trainerScreen(root) {
     const heading = document.createElement('h1');
     heading.textContent = '整場實戰';
     bar.append(back, heading);
-    if (phase === 'setup') {
-      bar.append(schemeToggle(() => {}));
-      return bar;
-    }
-    const tag = document.createElement('span');
-    tag.className = 'mode-tag';
-    tag.textContent = state ? `種子 ${state.seed} · ${SEAT_LABELS[state.human_seat]}` : '';
-    bar.append(tag);
+    if (phase === 'setup') bar.append(schemeToggle(() => {}));
     return bar;
   }
 
@@ -355,7 +349,7 @@ export function trainerScreen(root) {
       const cut = grade.kind === 'discard' ? grade.chosen_tile
         : grade.kind === 'kong' ? decision.options[grade.choice]?.tile : null;
       const table = feltEl(decision.position, {
-        offeredTile: isCall ? decision.offered_tile : null,
+        offeredFrom: isCall ? decision.discarder : null,
         offeredTileChosen: isCall && grade.choice !== null,
         newRiverFrom,
         handOptions: { drawnTile: isCall ? null : decision.position.drawn_tile, marks: { cut } },
@@ -367,8 +361,8 @@ export function trainerScreen(root) {
       progress.textContent = `第 ${frame + 1} / ${history.length} 手`;
       pill.className = `replay-pill ${verdict}`;
       pill.textContent = verdict === 'unresolved' ? '≈' : VERDICT_LABELS[verdict] || verdict;
-      choice.textContent = choiceTextFor(decision, grade);
-      recommendation.textContent = `模型建議：${recommendationText(decision, grade)}`;
+      choice.replaceChildren(...choiceLabel(decision, grade));
+      recommendation.replaceChildren('模型建議：', ...recommendationLabel(decision, grade));
       prev.setAttribute('aria-disabled', String(frame === 0));
       next.setAttribute('aria-disabled', String(frame === last));
       play.setAttribute('aria-disabled', String(frame === last));
@@ -379,17 +373,19 @@ export function trainerScreen(root) {
     return replay;
   }
 
-  function workspace(board, grade = null, choiceText = null) {
+  function workspace(board, grade = null, choiceText = null, answers = null) {
     const shell = document.createElement('div');
     shell.className = 'table-workspace';
     const rail = reviewRailEl({
       grade,
-      session: summary('trainer', state?.scheme?.id),
+      session: summary('trainer', state.scheme.id),
       chosenTile: grade?.chosen_tile ?? grade?.chosen?.discard ?? null,
       choiceText,
+      answers,
+      seed: state.seed,
       metadata: state,
     });
-    rail.append(publicEvidenceEl(frozen || state?.decision));
+    rail.append(publicEvidenceEl(frozen || state.decision));
     shell.append(board, rail);
     return shell;
   }
@@ -404,7 +400,6 @@ export function trainerScreen(root) {
     // When seat d deals, you sit (4 - d) % 4 after the dealer, which is the
     // human_seat value the old select sent (0 莊家, 1 莊的下家, 2 對家, 3 上家).
     let dealer = 0;
-    let streak = 0;
     const grid = document.createElement('div');
     grid.className = 'seat-grid';
     grid.setAttribute('role', 'group');
@@ -452,67 +447,39 @@ export function trainerScreen(root) {
     centre.append(seedLabel, seedInput, shuffle);
     grid.append(seats[2], seats[3], centre, seats[1], seats[0]);
 
-    const actions = document.createElement('div');
-    actions.className = 'deal-actions';
-    const stepper = document.createElement('div');
-    stepper.className = 'stepper';
-    stepper.setAttribute('role', 'group');
-    stepper.setAttribute('aria-label', '已經連莊次數');
-    const value = document.createElement('output');
-    value.id = 'tr-streak';
-    value.setAttribute('aria-live', 'polite');
-    const less = document.createElement('button');
-    const more = document.createElement('button');
-    function paintStreak() {
-      value.textContent = String(streak);
-      less.setAttribute('aria-disabled', String(streak === 0));
-      more.setAttribute('aria-disabled', String(streak === 8));
-    }
-    [[less, '−', '少一次', -1], [more, '+', '多一次', 1]].forEach(([button, text, name, step]) => {
-      button.type = 'button';
-      button.className = 'step-btn';
-      button.textContent = text;
-      button.setAttribute('aria-label', name);
-      button.addEventListener('click', () => { streak = Math.min(8, Math.max(0, streak + step)); paintStreak(); });
-    });
-    paintStreak();
-    const before = document.createElement('span');
-    before.textContent = '已經連莊';
-    const after = document.createElement('span');
-    after.textContent = '次';
-    stepper.append(before, less, value, more, after);
-
     const startButton = document.createElement('button');
     startButton.className = 'btn primary slab';
     startButton.textContent = '開始新局';
     startButton.addEventListener('click', () => {
       const typed = seedInput.value.trim();
-      start(typed === '' ? randomSeed() : Number(typed), (4 - dealer) % 4, streak);
+      start(typed === '' ? randomSeed() : Number(typed), (4 - dealer) % 4, 0);
     });
-    actions.append(stepper, startButton);
 
     const note = document.createElement('div');
     note.className = 'note';
-    note.textContent = '每手打牌、可鳴牌與可宣告的暗槓／加槓都會即時 EV 回饋並計分。本桌無花牌。';
+    note.textContent = '每一手都會馬上講評。這張桌子沒有花牌。';
 
     const wall = document.createElement('div');
     wall.className = 'deal-wall';
     wall.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < 16; i += 1) wall.append(tileBackEl());
 
-    wrap.append(title, grid, actions, note, wall);
+    wrap.append(title, grid, startButton, note, wall);
     return wrap;
   }
 
-  function optionButtons(decision) {
+  function optionButtons(decision, ...question) {
     const bar = document.createElement('div');
     bar.className = 'callbar';
+    const prompt = document.createElement('p');
+    prompt.append(...question);
+    bar.append(prompt);
     const isCall = decision.type === 'call';
     decision.options.forEach((option, index) => {
       const button = document.createElement('button');
       button.className = 'call-btn';
       const name = document.createElement('span');
-      name.textContent = isCall ? callLabel(option) : kongLabel(option);
+      name.append(...(isCall ? [callLabel(option)] : kongLabel(option)));
       button.append(name);
       if (isCall) {
         const preview = document.createElement('span');
@@ -522,57 +489,28 @@ export function trainerScreen(root) {
       }
       button.addEventListener('click', () => act(
         { action: decision.type, option: index },
-        isCall ? '計算鳴牌 EV 中…' : '計算槓的 EV 中…',
+        '評分中…',
       ));
       bar.append(button);
     });
     const pass = document.createElement('button');
     pass.className = 'call-btn pass';
-    pass.textContent = isCall ? '過（不鳴）' : '不槓';
+    pass.textContent = isCall ? '過' : '不槓';
     pass.addEventListener('click', () => act(
       { action: decision.type, option: null },
-      isCall ? '計算鳴牌 EV 中…' : '計算槓的 EV 中…',
+      '評分中…',
     ));
     bar.append(pass);
     return bar;
   }
 
-  function optionEvRows(decision) {
-    const isCall = decision.type === 'call';
-    const rows = [{ label: isCall ? '過（不鳴）' : '不槓', ev: feedback.pass_ev, index: null }];
-    decision.options.forEach((option, index) => {
-      rows.push({
-        label: isCall ? `${callLabel(option)} ${option.meld.map(faceText).join('')}` : kongLabel(option),
-        ev: feedback.option_evs[index],
-        index,
-      });
-    });
-    const wrap = document.createElement('div');
-    wrap.className = 'evtable-wrap';
-    const table = document.createElement('table');
-    table.className = 'evtable';
-    const head = document.createElement('tr');
-    ['選項', '預期淨得分'].forEach((label) => {
-      const th = document.createElement('th');
-      th.textContent = label;
-      head.append(th);
-    });
-    table.append(head);
-    rows.forEach((row) => {
-      const tr = document.createElement('tr');
-      if (row.index === feedback.choice) tr.classList.add('chosen-row');
-      const indistinguishable = feedback.indistinguishable_indices?.includes(row.index);
-      if (indistinguishable) tr.classList.add('indistinguishable-row');
-      if (!feedback.ranking_uncertain && row.index === feedback.best_index) tr.classList.add('model-leader-row');
-      const name = document.createElement('td');
-      name.textContent = `${indistinguishable ? '≈ ' : ''}${row.label}`;
-      const ev = document.createElement('td');
-      ev.textContent = row.ev.toFixed(1);
-      tr.append(name, ev);
-      table.append(tr);
-    });
-    wrap.append(table);
-    return wrap;
+  // The choices of a call or kong for the coach, highest estimate first.
+  function answerRows(decision) {
+    return [null, ...decision.options.keys()].map((index) => ({
+      index,
+      ev: index === null ? feedback.pass_ev : feedback.option_evs[index],
+      label: () => optionLabel(decision, index),
+    })).sort((a, b) => b.ev - a.ev);
   }
 
   function outcomeScreen(decision) {
@@ -598,10 +536,10 @@ export function trainerScreen(root) {
     } else if (decision.winning_tile == null) {
       story.textContent = `${seatName(decision.winner)}胡牌。`;
     } else if (decision.outcome === 'tsumo') {
-      story.textContent = `${seatName(decision.winner)}自摸，胡的是${faceText(decision.winning_tile)}。`;
+      story.append(`${seatName(decision.winner)}自摸，胡的是`, tileMark(decision.winning_tile), '。');
     } else {
-      story.textContent = `${seatName(decision.winner)}胡牌，胡的是${seatName(decision.discarder)}${
-        decision.robbed_kong ? '加槓' : '打'}的${faceText(decision.winning_tile)}。`;
+      story.append(`${seatName(decision.winner)}胡牌，胡的是${seatName(decision.discarder)}${
+        decision.robbed_kong ? '加槓' : '打'}的`, tileMark(decision.winning_tile), '。');
     }
     wrap.append(head, story);
 
@@ -621,11 +559,12 @@ export function trainerScreen(root) {
       });
       facts.push(`這手牌${items.length ? `有${items.join('、')}，合計` : ''} ${decision.score.total_tai} 台，牌值 ${decision.score.value} 分。`);
     }
+    if (state.migi_declared) facts.push('你這一局有報聽。');
     if (decision.dealer_streak_in) facts.push(`這一局是連莊 ${decision.dealer_streak_in}。`);
     if (decision.next_human_seat !== state.human_seat) {
       facts.push(`莊家換人，下一局你是${SEAT_LABELS[decision.next_human_seat]}。`);
     } else if (decision.next_dealer_streak) {
-      facts.push(`莊家連莊，下一局連 ${decision.next_dealer_streak} 拉 ${decision.next_dealer_streak}，對莊防守要更緊。`);
+      facts.push(`莊家連莊，下一局連 ${decision.next_dealer_streak} 拉 ${decision.next_dealer_streak}。`);
     } else {
       facts.push('下一局莊家連莊數歸零。');
     }
@@ -655,24 +594,22 @@ export function trainerScreen(root) {
   function decisionScreen(decision) {
     const board = document.createElement('section');
     board.className = 'table-board';
-    const hint = document.createElement('div');
-    hint.className = 'hand-hint';
     if (decision.type === 'discard') {
-      hint.textContent = '點一張牌切出（再點一次確認；金框為剛摸入）';
+      const hint = document.createElement('div');
+      hint.className = 'hand-hint';
+      hint.textContent = discardHint();
       board.append(feltEl(decision.position, {
         handOptions: {
-          onDiscard: (tile) => act({ action: 'discard', tile }, `你打 ${faceText(tile)}，計算 net EV 中…`),
+          onDiscard: (tile) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…']),
         },
       }), hint);
     } else if (decision.type === 'kong') {
-      hint.textContent = '剛摸入的牌可形成不惡化向聽的槓 — 要宣告嗎？';
-      board.append(feltEl(decision.position), hint, optionButtons(decision));
+      board.append(feltEl(decision.position), optionButtons(decision, '要槓嗎？'));
     } else if (decision.type === 'call') {
-      hint.textContent = `對手 ${decision.discarder} 打出 ${faceText(decision.offered_tile)} — 要鳴牌嗎？`;
       board.append(feltEl(decision.position, {
-        offeredTile: decision.offered_tile,
+        offeredFrom: decision.discarder,
         handOptions: { drawnTile: null },
-      }), hint, optionButtons(decision));
+      }), optionButtons(decision, `${seatRole(decision.discarder, decision.position.seat)}打出 `, tileMark(decision.offered_tile)));
     }
     return workspace(board);
   }
@@ -681,8 +618,8 @@ export function trainerScreen(root) {
     const decision = frozen;
     const board = document.createElement('section');
     board.className = 'table-board';
-    let choiceText = choiceTextFor(decision, feedback);
-    if (phase === 'review') choiceText = `第 ${reviewIndex + 1} 手，${choiceText}`;
+    const choiceText = choiceLabel(decision, feedback);
+    if (phase === 'review') choiceText.unshift(`第 ${reviewIndex + 1} 手，`);
 
     if (feedback.kind === 'discard') {
       const state = feedback.ranking_state || 'clear';
@@ -702,11 +639,18 @@ export function trainerScreen(root) {
     } else {
       const isCall = feedback.kind === 'call';
       board.append(feltEl(decision.position, {
-        offeredTile: isCall ? decision.offered_tile : null,
+        offeredFrom: isCall ? decision.discarder : null,
         handOptions: { drawnTile: isCall ? null : decision.position.drawn_tile },
-      }), optionEvRows(decision));
+      }));
     }
 
+    if (phase === 'feedback' && state.migi_declared) {
+      const notice = document.createElement('div');
+      notice.className = 'hand-hint';
+      notice.setAttribute('role', 'status');
+      notice.textContent = '已自動報聽，之後摸到什麼就打什麼';
+      board.append(notice);
+    }
     const controls = document.createElement('div');
     controls.className = 'controls';
     const next = document.createElement('button');
@@ -716,7 +660,15 @@ export function trainerScreen(root) {
     next.addEventListener('click', advance);
     controls.append(next);
     board.append(controls);
-    return workspace(board, feedback, choiceText);
+    return workspace(board, feedback, choiceText, feedback.kind === 'discard' ? null : answerRows(decision));
+  }
+
+  // Grading usually finishes while the player is still thinking, so the
+  // coach only appears if the wait outlasts a short delay (no flash).
+  function thinkingEl(text) {
+    const el = withCoach(computingEl(text));
+    el.classList.add('computing--coach');
+    return el;
   }
 
   function render(computingText) {
@@ -729,21 +681,14 @@ export function trainerScreen(root) {
       root.append(setupScreen());
       return;
     }
-    if (state.migi_declared) {
-      const notice = document.createElement('div');
-      notice.className = 'note';
-      notice.setAttribute('role', 'status');
-      notice.textContent = '已自動報聽（之後自動摸切）';
-      root.append(notice);
-    }
     if (phase === 'acting') {
       const decision = frozen;
       const board = document.createElement('section');
       board.className = 'table-board';
       board.append(feltEl(decision.position, {
-        offeredTile: decision.type === 'call' ? decision.offered_tile : null,
+        offeredFrom: decision.type === 'call' ? decision.discarder : null,
         handOptions: { drawnTile: decision.type === 'call' ? null : decision.position.drawn_tile },
-      }), computingEl(computingText || '計算 net EV 中…'));
+      }), thinkingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;
     }

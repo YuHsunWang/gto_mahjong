@@ -1,0 +1,107 @@
+"""Forked rollout workers must return exactly what the serial loop returns."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from taimahjong import quiz, rollout_parallel
+from taimahjong.analysis import AnalysisContext, CalibrationProvider
+from taimahjong.config import DEFAULT_GAME_CONFIG
+from taimahjong.ev import evaluate_pass
+
+
+pytestmark = pytest.mark.timeout(120)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def parallel(monkeypatch):
+    """Turn on four workers for one test; the module default stays serial."""
+    monkeypatch.setattr(rollout_parallel, "_workers", 4)
+    monkeypatch.setattr(rollout_parallel, "MIN_PARALLEL_CALLS", 8)
+
+
+@pytest.fixture(scope="module")
+def context():
+    calibration = CalibrationProvider(ROOT / "data" / "calibration.json").load()
+    assert calibration.calibration is not None
+    return AnalysisContext(DEFAULT_GAME_CONFIG, calibration)
+
+
+def test_parallel_calls_run_in_workers_and_keep_order(parallel):
+    calls = [lambda index=index: (index, os.getpid()) for index in range(40)]
+    results = rollout_parallel.run_calls(calls)
+    assert [index for index, _ in results] == list(range(40))
+    assert {pid for _, pid in results} - {os.getpid()}, "nothing ran in a worker"
+
+
+def test_a_worker_never_forks_again(parallel):
+    calls = [rollout_parallel.workers for _ in range(16)]
+    assert rollout_parallel.run_calls(calls) == [1] * 16
+
+
+def test_a_concurrent_batch_runs_serially(parallel):
+    # Another thread holds the parallel slot: this batch must not wait or fork.
+    with rollout_parallel._lock:
+        results = rollout_parallel.run_calls([os.getpid for _ in range(16)])
+    assert results == [os.getpid()] * 16
+
+
+def test_the_default_is_serial():
+    assert rollout_parallel.workers() == 1
+    assert rollout_parallel.run_calls([os.getpid for _ in range(64)]) == [os.getpid()] * 64
+
+
+def _count_forks(monkeypatch):
+    forks = []
+    real = rollout_parallel.multiprocessing.get_context
+
+    def spy(method):
+        forks.append(method)
+        return real(method)
+
+    monkeypatch.setattr(rollout_parallel.multiprocessing, "get_context", spy)
+    return forks
+
+
+def _ranking(position, analysis):
+    quiz._display_rank_cached.cache_clear()
+    return quiz._full_rank(position, analysis=analysis)
+
+
+def test_parallel_ranking_equals_serial_ranking(monkeypatch, context):
+    # Production pilot, survivor and fold phases with calibrated RON claims.
+    monkeypatch.setattr(quiz, "REFINE_SIMS", 40)
+    position = quiz.generate_position(7, context)
+    serial = _ranking(position, context)
+    monkeypatch.setattr(rollout_parallel, "_workers", 4)
+    forks = _count_forks(monkeypatch)
+    parallel = _ranking(position, context)
+    assert forks, "the ranking never used the workers"
+    quiz._display_rank_cached.cache_clear()
+    assert parallel == serial
+    assert [entry.net_ev for entry in parallel] == [entry.net_ev for entry in serial]
+
+
+def test_parallel_pass_value_equals_serial(monkeypatch, context):
+    # evaluate_pass is called without declared melds, so the seed must deal a
+    # meld-free hand; seed 15 does once declined calls keep their turn order.
+    position = quiz.generate_position(15, context)
+    assert not position.own_melds and not position.own_kongs
+    hand = list(position.hand)
+    hand[position.drawn_tile] -= 1
+    kwargs = dict(
+        opponents=[opponent.view() for opponent in position.opponents],
+        visible=position.public_counts,
+        turns=position.draws_remaining,
+        sims=48,
+        seed=5,
+        calibration=context.calibration.calibration,
+    )
+    serial = evaluate_pass(tuple(hand), **kwargs)
+    monkeypatch.setattr(rollout_parallel, "_workers", 4)
+    forks = _count_forks(monkeypatch)
+    assert evaluate_pass(tuple(hand), **kwargs) == serial
+    assert forks == ["fork"]
