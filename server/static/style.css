@@ -802,6 +802,22 @@ button {
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
 
+/* Trainer wait: the coach replaces the spinner and shows only after 0.5 s. */
+.computing.computing--coach {
+  justify-content: flex-start;
+  margin: 12px auto 0;
+  max-width: max-content;
+  animation: computing-in .2s ease-out .5s both;
+}
+.computing--coach .spin { display: none; }
+.computing--coach .coach-avatar { animation: coach-think .9s ease-in-out .5s infinite alternate; }
+@keyframes computing-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes coach-think { to { transform: translateY(-4px) rotate(-4deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .computing.computing--coach { animation: computing-in 0s .5s both; }
+  .computing--coach .coach-avatar { animation: none; }
+}
+
 details.evwrap { margin-top: 8px; }
 details.evwrap summary {
   cursor: pointer;
