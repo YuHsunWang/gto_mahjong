@@ -12,10 +12,14 @@ Run locally with::
 
 from __future__ import annotations
 
+import os
+import queue
 import sys
 import threading
 import uuid
 from collections import OrderedDict
+from contextlib import asynccontextmanager
+from concurrent.futures import CancelledError, Future
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -32,6 +36,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from taimahjong import rollout_parallel
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
 from taimahjong.attack_defense import grade as grade_attack_defense
 from taimahjong.calibration import Calibration
@@ -68,6 +73,7 @@ from taimahjong.quiz import (
     explain,
     generate_position,
     grade,
+    prepare_grade,
     scaled_threshold,
 )
 from taimahjong.scoring import DEFAULT_SCHEME, ScoringScheme, WinContext, score_hand
@@ -75,6 +81,8 @@ from taimahjong.tiles import parse_tiles
 from taimahjong.shanten import shanten
 from taimahjong.ukeire import discard_analysis, ukeire
 from taimahjong.trainer import (
+    CallEvaluation,
+    KongEvaluation,
     TrainerCallDecision,
     TrainerDecision,
     TrainerKongDecision,
@@ -84,10 +92,25 @@ from taimahjong.trainer import (
     play_trainer,
 )
 
-app = FastAPI(title="台灣麻將教室 API")
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # Only the served app forks rollout workers; scripts, the CLI and tests
+    # that do not enter this lifespan keep the serial default.
+    previous = rollout_parallel.workers()
+    rollout_parallel.set_workers(min(_MAX_ROLLOUT_WORKERS, os.cpu_count() or 1))
+    try:
+        yield
+    finally:
+        rollout_parallel.set_workers(previous)
+
+
+app = FastAPI(title="台灣麻將教室 API", lifespan=_lifespan)
 
 _RANDOM = SystemRandom()
 _MAX_SESSIONS = 64
+_MAX_ROLLOUT_WORKERS = 8
 
 
 # ---------------------------------------------------------------------------
@@ -555,6 +578,86 @@ class _TrainerSession:
     score: dict[str, float] = field(default_factory=lambda: {"decisions": 0, "best": 0, "loss": 0.0})
     feedback: dict[str, Any] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    precompute: Future | None = None  # grading inputs for ``current``, started early
+
+
+class _Precomputer:
+    """One daemon worker that computes a decision's grading inputs early.
+
+    Grading is slow (seconds of Monte Carlo), but its costly part does not
+    depend on the player's choice, so it can run while the player thinks.
+    Only the newest job matters in this single-user tool: submitting a job
+    cancels the previous one if it has not started yet. A running job cannot
+    be interrupted and finishes first.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._jobs: queue.SimpleQueue = queue.SimpleQueue()
+        self._latest: Future | None = None
+        self._thread: threading.Thread | None = None
+
+    def submit(self, call, *args) -> Future:
+        future: Future = Future()
+        with self._lock:
+            if self._latest is not None:
+                self._latest.cancel()
+            self._latest = future
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="trainer-precompute", daemon=True)
+                self._thread.start()
+        self._jobs.put((future, call, args))
+        return future
+
+    def _run(self) -> None:
+        while True:
+            future, call, args = self._jobs.get()
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(call(*args))
+            except BaseException as error:  # handed to the request that waits on it
+                future.set_exception(error)
+
+
+# None turns precomputation off (the endpoint tests do, to keep budgets and
+# caches under their own control).
+_PRECOMPUTER: _Precomputer | None = _Precomputer()
+
+
+def _prepare(item: Any, analysis: AnalysisContext):
+    """The choice-independent grading work trainer_act would do for ``item``."""
+    scheme = analysis.game.scheme
+    if isinstance(item, TrainerDecision):
+        prepare_grade(item.position, scheme, analysis)  # result lands in quiz's cache
+        return None
+    if isinstance(item, TrainerKongDecision):
+        return evaluate_kong(item, scheme=scheme, analysis=analysis)
+    return evaluate_call(item, scheme=scheme, analysis=analysis)
+
+
+def _start_precompute(session: _TrainerSession) -> None:
+    item = session.current
+    if _PRECOMPUTER is None or not isinstance(item, (TrainerDecision, TrainerKongDecision, TrainerCallDecision)):
+        session.precompute = None
+        return
+    session.precompute = _PRECOMPUTER.submit(_prepare, item, session.analysis)
+
+
+def _await_precompute(session: _TrainerSession):
+    """Wait for the current decision's early work; None means compute inline.
+
+    The early work calls the same deterministic functions with the same
+    arguments as the inline path, so using it never changes a grade. If it was
+    cancelled or failed, the inline call recomputes and reports any error.
+    """
+    future, session.precompute = session.precompute, None
+    if future is None:
+        return None
+    try:
+        return future.result()
+    except (CancelledError, Exception):
+        return None
 
 
 _SESSIONS: OrderedDict[str, _TrainerSession] = OrderedDict()
@@ -679,6 +782,7 @@ def trainer_new(request: TrainerNewRequest) -> dict[str, Any]:
     session = _TrainerSession(
         seed, request.human_seat, request.dealer_streak, generator, first, analysis,
     )
+    _start_precompute(session)
     session_id = uuid.uuid4().hex
     _store_session(session_id, session)
     return _session_payload(session_id, session)
@@ -753,6 +857,7 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
                 raise HTTPException(status_code=422, detail="current decision expects action=discard with a tile")
             # grade() validates the tile before anything is sent into the
             # generator — a bad send would terminate the game generator.
+            _await_precompute(session)  # fills grade()'s ranking cache
             result = _engine(grade, item.position, request.tile, scheme, analysis)
             feedback = {"kind": "discard", "chosen_tile": request.tile, **_grade_payload(result)}
             next_item = _engine(_advance_session, session, request.tile)
@@ -760,7 +865,9 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             if request.action != "kong":
                 raise HTTPException(status_code=422, detail="current decision expects action=kong")
             choice = _validate_option(item.options, request.option)
-            evaluation = evaluate_kong(item, scheme=scheme, analysis=analysis)
+            evaluation = _await_precompute(session)
+            if not isinstance(evaluation, KongEvaluation):
+                evaluation = evaluate_kong(item, scheme=scheme, analysis=analysis)
             result = evaluation.verdict_for(choice)
             feedback = {
                 "kind": "kong",
@@ -784,7 +891,9 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             if request.action != "call":
                 raise HTTPException(status_code=422, detail="current decision expects action=call")
             choice = _validate_option(item.options, request.option)
-            evaluation = evaluate_call(item, scheme=scheme, analysis=analysis)
+            evaluation = _await_precompute(session)
+            if not isinstance(evaluation, CallEvaluation):
+                evaluation = evaluate_call(item, scheme=scheme, analysis=analysis)
             result = evaluation.verdict_for(choice)
             feedback = {
                 "kind": "call",
@@ -808,6 +917,7 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             raise HTTPException(status_code=500, detail="unknown decision type")
 
         session.current = next_item
+        _start_precompute(session)
         _record(session, feedback)
         session.feedback = feedback
         session.step += 1

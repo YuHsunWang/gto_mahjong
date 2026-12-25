@@ -8,6 +8,9 @@ scheme-scaled cut-offs the server grades with, an unresolved top pair shows no
 order, and no badge may be clipped or cover another tile at phone width. The
 coach rail's option rows must match the badges tile for tile.
 
+The payout scheme is chosen before a drill starts and holds until the player
+leaves: a question set under one scheme must never be graded under another.
+
 Uses the existing phone checker and installed Playwright; no new dependency.
 """
 
@@ -193,6 +196,10 @@ def run_quiz_case(browser, url, seed, pick, scheme, shots):
         tile = page.locator(f'.seat--bottom .handrow button.tile[data-tile="{chosen}"]').first
         tile.wait_for(timeout=180000)
         assert page.locator(".tile-score").count() == 0, "badges must not show before the discard"
+        assert page.locator(".scheme-toggle").count() == 0, "the scheme must not be switchable during a drill"
+        # Another tab changes the saved scheme: this question keeps its own.
+        other = next(key for key in SCHEMES if key != scheme)
+        page.evaluate("(key) => localStorage.setItem('mj-scheme', key)", other)
         tile.click()
         page.locator(".seat--bottom .tile-score").first.wait_for(timeout=180000)
         assert_badges(page, grade, chosen, SCHEMES[scheme], shots, f"quiz-seed{seed}-{pick}-{scheme}")

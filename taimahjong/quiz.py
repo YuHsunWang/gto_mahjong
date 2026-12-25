@@ -582,6 +582,21 @@ def _refine(
     )
 
 
+def prepare_grade(
+    position: QuizPosition,
+    scheme: ScoringScheme = DEFAULT_SCHEME,
+    analysis: AnalysisContext | None = None,
+) -> None:
+    """Compute and cache the part of :func:`grade` that ignores the chosen tile.
+
+    ``grade`` ranks every candidate before it looks at the choice, and that
+    ranking is cached per position and context. Calling this first, for
+    example while a player is still thinking, lets the later ``grade`` reuse
+    it. The grade is identical either way.
+    """
+    _full_rank(position, analysis=_analysis_context(scheme, analysis))
+
+
 def grade(
     position: QuizPosition,
     chosen_tile: int,

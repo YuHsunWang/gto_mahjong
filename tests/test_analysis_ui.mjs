@@ -6,11 +6,16 @@ import { test } from 'node:test';
 class Element {
   constructor() { this.children = []; this.textContent = ''; this.dataset = {}; this.classList = { add() {} }; }
   append(...children) { this.children.push(...children); }
+  prepend() {}
+  setAttribute() {}
+  // The drawing has no text; each drawn tile keeps its name beside it.
+  get content() { return { firstElementChild: new Element() }; }
 }
 globalThis.document = {
   createElement: () => new Element(),
   documentElement: { hasAttribute: () => false, dataset: {} },
   head: new Element(),
+  body: new Element(),
 };
 const feedback = await import('../server/static/js/feedback.js');
 const { evDetailsEl } = feedback;
@@ -27,10 +32,11 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
         } },
       ] }] } };
   const rendered = text(feedback.publicEvidenceEl(decision));
-  assert.match(rendered, /座位 0/);
+  assert.match(rendered, /上家/);
   assert.match(rendered, /報聽後本人牌河證據/);
   assert.match(rendered, /宣告 #1.*棄牌 #7.*截止 #7/);
-  assert.match(rendered, /座位 2.*無法判定/);
+  assert.match(rendered, /下家：無法判定/);
+  assert.match(rendered, /下列以外的牌無法判定.*四萬/, 'a proven tile must not vouch for the others');
   assert.match(rendered, /不代表對其他家安全/);
   for (const alter of [
     d => { delete d.public_evidence; },
@@ -45,7 +51,7 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
     assert.doesNotMatch(result, /報聽後本人牌河證據/);
   }
 });
-const text = (node) => node.textContent + node.children.map(text).join('');
+const text = (node) => (typeof node === 'string' ? node : node.textContent + node.children.map(text).join(''));
 
 test('safe inventory explains evidence limits, not general safety', () => {
   const render = (safe_inventory) => text(evDetailsEl([{
