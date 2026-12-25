@@ -60,7 +60,17 @@ function gradeEvent(grade) {
     r: grade.ranking_state || 'clear',
     l: Math.round(Math.max(0, loss) * 100) / 100,
     b: grade.verdict === 'best' || tied ? 1 : 0,
+    u: tied ? 1 : 0,
   };
+}
+
+// A pick leaves the quality score only when it sits in the unresolved top
+// pair (the badge rule, #118). Events stored before `u` existed cannot tell a
+// tied pick from a best pick outside the pair, so any unresolved ranking among
+// them stays excluded, as it always was.
+function isUnranked(event) {
+  if (event.u !== undefined) return event.u === 1;
+  return Boolean(event.r && event.r !== 'clear');
 }
 
 // Accepts the full grade payload. The legacy scalar form remains valid for old
@@ -101,16 +111,9 @@ export function summary(mode, schemeId = currentScheme().key) {
   return summarize(eventsFor(mode, schemeId));
 }
 
-// One finished hand's grade payloads. Each row of the hand review shows a
-// pick as unranked only when it sits in the unresolved top pair, so only those
-// leave the hand's quality score; every other pick counts by its verdict.
-// ponytail: the stored totals above still drop every unresolved ranking (the
-// docs/frontend-redesign.md §5 rule); issue #118 decides whether they follow.
+// One finished hand's grade payloads, scored by the same rule as the totals.
 export function handSummary(grades) {
-  return summarize(grades.map((grade) => ({
-    ...gradeEvent(grade),
-    r: choiceIsUnresolved(grade) ? grade.ranking_state : 'clear',
-  })));
+  return summarize(grades.map(gradeEvent));
 }
 
 function summarize(events) {
@@ -121,7 +124,7 @@ function summarize(events) {
   let loss = 0;
   grades.forEach((event) => {
     loss += Number(event.l) || 0;
-    if (event.r && event.r !== 'clear') {
+    if (isUnranked(event)) {
       unresolved += 1;
     } else if (VERDICTS.includes(event.v)) {
       counts[event.v] += 1;
@@ -136,7 +139,7 @@ function summarize(events) {
   const hands = events.filter((event) => event.type === 'hand').length;
   return {
     decisions: grades.length,
-    best: counts.best + grades.filter((event) => event.r && event.r !== 'clear' && event.b === 1).length,
+    best: counts.best + grades.filter((event) => isUnranked(event) && event.b === 1).length,
     loss,
     hands,
     unresolved,

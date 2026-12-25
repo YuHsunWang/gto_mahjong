@@ -1,0 +1,140 @@
+"""Trainer grading starts while the player thinks, and never changes a grade."""
+
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+from server import api
+from taimahjong import quiz
+
+
+pytestmark = pytest.mark.timeout(60)
+
+
+def _clear_caches():
+    for cache in (quiz._rank_cached, quiz._display_rank_cached, api._calibration_context):
+        cache.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def small_budgets(monkeypatch):
+    monkeypatch.setattr("taimahjong.quiz.EV_SIMS", 2)
+    monkeypatch.setattr("taimahjong.quiz.REFINE_SIMS", 3)
+    monkeypatch.setattr("taimahjong.quiz.ESCALATE_SIMS", 4)
+    _clear_caches()
+    yield
+    _clear_caches()
+
+
+def _wait(session_id):
+    """Let the session's precompute finish so no job outlives the test."""
+    future = api._SESSIONS[session_id].precompute
+    if future is not None:
+        future.result(timeout=30)
+
+
+def _play(client, seed, decisions):
+    """Play ``decisions`` steps (drawn tile, or pass) and return every feedback."""
+    body = client.post("/api/trainer/new", json={"seed": seed}).json()
+    feedback = []
+    for _ in range(decisions):
+        decision = body["decision"]
+        if decision["type"] == "outcome":
+            break
+        move = {"step": body["step"], "action": decision["type"]}
+        if decision["type"] == "discard":
+            move["tile"] = decision["position"]["drawn_tile"]
+        body = client.post(f"/api/trainer/{body['session_id']}/act", json=move).json()
+        feedback.append(body["feedback"])
+    _wait(body["session_id"])
+    return feedback
+
+
+def test_precomputed_grades_equal_inline_grades(monkeypatch):
+    # Seed 3 offers a call within the first decisions, so both the discard
+    # ranking and the call evaluation paths are compared.
+    client = TestClient(api.app)
+    monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+    early = _play(client, 3, 8)
+    _clear_caches()
+    monkeypatch.setattr(api, "_PRECOMPUTER", None)
+    inline = _play(client, 3, 8)
+    assert {item["kind"] for item in inline} >= {"discard", "call"}
+    assert early == inline
+
+
+def test_act_reuses_the_precomputed_discard_ranking(monkeypatch):
+    client = TestClient(api.app)
+    monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+    body = client.post("/api/trainer/new", json={"seed": 1}).json()
+    assert body["decision"]["type"] == "discard"
+    _wait(body["session_id"])
+    misses = quiz._display_rank_cached.cache_info().misses
+    response = client.post(f"/api/trainer/{body['session_id']}/act", json={
+        "step": body["step"], "action": "discard",
+        "tile": body["decision"]["position"]["drawn_tile"],
+    })
+    assert response.status_code == 200
+    # The costly ranking came from the precompute, not a fresh computation.
+    assert quiz._display_rank_cached.cache_info().misses == misses
+    _wait(body["session_id"])
+
+
+def test_act_reuses_the_precomputed_call_evaluation(monkeypatch):
+    client = TestClient(api.app)
+    monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+    body = client.post("/api/trainer/new", json={"seed": 3}).json()
+    while body["decision"]["type"] != "call":
+        assert body["decision"]["type"] == "discard"
+        body = client.post(f"/api/trainer/{body['session_id']}/act", json={
+            "step": body["step"], "action": "discard",
+            "tile": body["decision"]["position"]["drawn_tile"],
+        }).json()
+    _wait(body["session_id"])
+    calls = []
+    original = api.evaluate_call
+    monkeypatch.setattr(api, "evaluate_call", lambda *a, **k: calls.append(1) or original(*a, **k))
+    response = client.post(f"/api/trainer/{body['session_id']}/act", json={
+        "step": body["step"], "action": "call", "option": None,
+    })
+    assert response.status_code == 200
+    assert calls == []
+    _wait(body["session_id"])
+
+
+def test_failed_precompute_falls_back_to_inline_grading(monkeypatch):
+    client = TestClient(api.app)
+    monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+
+    def broken(*_args):
+        raise RuntimeError("precompute failed")
+
+    monkeypatch.setattr(api, "_prepare", broken)
+    body = client.post("/api/trainer/new", json={"seed": 1}).json()
+    with pytest.raises(RuntimeError):
+        api._SESSIONS[body["session_id"]].precompute.result(timeout=30)
+    response = client.post(f"/api/trainer/{body['session_id']}/act", json={
+        "step": body["step"], "action": "discard",
+        "tile": body["decision"]["position"]["drawn_tile"],
+    })
+    assert response.status_code == 200
+    assert response.json()["feedback"]["kind"] == "discard"
+
+
+def test_a_newer_job_cancels_one_that_has_not_started():
+    worker = api._Precomputer()
+    started, gate = threading.Event(), threading.Event()
+
+    def first():
+        started.set()
+        return gate.wait(10) and "first"
+
+    running = worker.submit(first)
+    assert started.wait(10)
+    stale = worker.submit(lambda: "stale")
+    latest = worker.submit(lambda: "latest")
+    assert stale.cancelled()
+    gate.set()
+    assert running.result(timeout=10) == "first"
+    assert latest.result(timeout=10) == "latest"

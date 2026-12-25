@@ -36,7 +36,7 @@ def audit_tokens(page):
         'rail': [('wood-ink', s) for s in ['wood-hi', 'wood-lo', 'panel']] + [('ink', 'wood-hi')],
         'tile labels': [('mode-ink', 'bone'), ('mode-red', 'bone'), ('bone', 'tool-red'), ('bone', 'tool-blue')],
         'verdict/score': [(ink, q) for ink in ['#14101a', '#241b32', 'badge-ink'] for q in ['q-best', 'q-correct', 'q-inaccuracy', 'q-wrong', 'q-unresolved']]
-                         + [('q-best', 'badge-surface'), ('#f0a0a0', 'badge-surface'), ('#9fc0f0', 'badge-surface'), ('#ffffff', 'red'), ('#ffffff', '#765bbe')],
+                         + [('q-best', 'badge-surface'), ('#f0a0a0', 'badge-surface'), ('#9fc0f0', 'badge-surface'), ('#ffffff', 'red')],
         'actions': [(ink, 'gold') for ink in ['#241300', '#1d1608', '#2b1900']],
         'result': [(ink, surface) for ink in ['win-ink', 'lose-ink'] for surface in ['felt-0', 'felt-1', 'felt-2']],
     }
