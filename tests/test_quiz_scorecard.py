@@ -129,6 +129,49 @@ assert.equal(one.qualityScore, 40);
 assert.equal(one.decisions, 6);
 assert.equal(one.loss, summary('trainer', '3-1').loss); // same tie rule for loss
 assert.equal(Math.round(one.loss * 100), 380);
+// #118: the rail totals score by the badge rule too, so a pick outside an
+// unresolved top pair is not dropped from the session's quality score.
+const total = summary('trainer', '3-1');
+assert.deepEqual(total.counts, one.counts);
+assert.equal(total.unresolved, one.unresolved);
+assert.equal(total.qualityScore, one.qualityScore);
+"""
+    result = subprocess.run(
+        ["node", "--input-type=module",
+         "-e", script, stats_url],
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_events_stored_before_the_badge_rule_keep_the_old_exclusion():
+    """Old events lack the tied flag, so an unresolved one cannot be told apart.
+
+    A stored best pick in an unresolved ranking may have been the tied pick or
+    a pick outside the pair; counting it would invent a verdict the player
+    never saw, so it stays out of the quality score.
+    """
+    stats_url = (Path(__file__).resolve().parents[1] / "server/static/js/stats.js").as_uri()
+    script = """
+import assert from 'node:assert/strict';
+const old = [
+  { type: 'grade', t: 1, v: 'mistake', r: 'uncertain', l: 1.5, b: 0 },
+  { type: 'grade', t: 2, v: 'best', r: 'clear', l: 0, b: 1 },
+];
+const stored = new Map([['mj-stats-v3', JSON.stringify({ trainer: { '3-1': old } })]]);
+globalThis.localStorage = {
+  getItem: key => stored.get(key) ?? null,
+  setItem: (key, value) => stored.set(key, value),
+};
+const { record, summary } = await import(process.argv[1]);
+record('trainer', {
+  verdict: 'mistake', ev_loss: 1.5, ranking_state: 'uncertain', chosen: { discard: 2 },
+  top1_vs_top2: { top_discard: 0, runner_up_discard: 1 },
+}, '3-1');
+const total = summary('trainer', '3-1');
+assert.equal(total.unresolved, 1);  // only the old unresolved event
+assert.deepEqual(total.counts, { best: 1, good: 0, inaccuracy: 0, mistake: 1 });
+assert.equal(total.qualityScore, 50);
 """
     result = subprocess.run(
         ["node", "--input-type=module",
