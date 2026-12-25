@@ -86,7 +86,7 @@ The session review rail has two views: **Summary** and **Options**. It borrows t
 | --- | --- | --- |
 | Hands | completed hands | UI session aggregation: increment on each `TrainerOutcome` from `server/api.py::_decision_payload`; current API has no multi-hand count. Persist in `stats.js`. |
 | Moves | all graded decisions | `scorecard.decisions` for the current server session; cross-hand history is the count of recorded grade events. |
-| Headline percentage | “Quality score” | UI-derived `(best + good) / separable_moves × 100`, where categories come from `grade.verdict`; exclude `top1_vs_top2.wording !== 'clear'` from the denominator and show the excluded count beside it. This avoids rewarding/punishing an unresolved rank. |
+| Headline percentage | “Quality score” | UI-derived `(best + good) / separable_moves × 100`, where categories come from `grade.verdict`; exclude a pick from the denominator only when the ranking is not clear and the pick is one of the tied actions (`choiceIsUnresolved` in `stats.js`, the same rule as the verdict badge), and show the excluded count beside it. This avoids rewarding/punishing an unresolved rank without dropping picks outside the tied pair (#118). Events stored before this rule keep the old exclusion of every unresolved ranking. |
 | Best move | count | `grade.verdict === 'best'`, only for separable decisions. UI wording is “Model leader” in detailed views. |
 | Correct move | count | `grade.verdict === 'good'`. |
 | Inaccuracy | count | `grade.verdict === 'inaccuracy'`. |

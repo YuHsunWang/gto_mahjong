@@ -45,22 +45,24 @@ def check(browser, url, take, width, height):
         page.reload()
         win = page.get_by_role("button", name="胡", exact=True)
         win.wait_for(timeout=60000)
-        hint = page.locator(".hand-hint").text_content()
-        assert "可以胡牌" in hint and "過水" in hint, hint
-        assert page.locator(".offered span").first.text_content() == "可胡"
-        for button in (win, page.get_by_role("button", name="過（不胡）", exact=True)):
+        assert "要胡嗎" in page.locator(".callbar p").text_content()
+        assert "不能胡這張" in page.locator(".callbar-note").text_content()
+        # The tile on offer is lit in exactly one river: the discarder's.
+        assert page.locator(".table-core .offered").count() == 1
+        note = page.locator(".callbar-note").bounding_box()
+        assert 0 <= note["x"] and note["x"] + note["width"] <= width, note
+        assert note["y"] + note["height"] <= height, note
+        for button in (win, page.get_by_role("button", name="過", exact=True)):
             box = button.bounding_box()
-            assert box and 0 <= box["x"] and box["x"] + box["width"] <= width, box
+            assert box and 0 <= box["x"] and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, box
         page.screenshot(path=str(SHOTS / f"win-choice-{width}.png"), full_page=True)
         if take:
             win.click()
             page.locator(".headline", has_text="胡牌").wait_for(timeout=60000)
         else:
-            page.get_by_role("button", name="過（不胡）", exact=True).click()
-            page.wait_for_function(
-                "document.querySelector('.hand-hint') && !document.querySelector('.hand-hint').textContent.includes('可以胡牌')",
-                timeout=60000,
-            )
+            page.get_by_role("button", name="過", exact=True).click()
+            win.wait_for(state="detached", timeout=60000)
+            page.locator(".hand-hint, .callbar").first.wait_for(timeout=60000)
             assert page.get_by_role("button", name="下一手 ▶").count() == 0, "胡／過 is not graded"
         page.screenshot(path=str(SHOTS / f"win-choice-{'win' if take else 'pass'}-after-{width}.png"), full_page=True)
         assert not errors, errors
