@@ -1,6 +1,7 @@
 """Forked rollout workers must return exactly what the serial loop returns."""
 
 import os
+import signal
 from pathlib import Path
 
 import pytest
@@ -102,3 +103,17 @@ def test_parallel_pass_value_equals_serial(monkeypatch, context):
     forks = _count_forks(monkeypatch)
     assert evaluate_pass(tuple(hand), **kwargs) == serial
     assert forks == ["fork"]
+
+
+def test_workers_do_not_inherit_the_servers_signal_handlers(monkeypatch):
+    # uvicorn handles SIGTERM itself. A worker that inherits that handler
+    # survives the pool's terminate(), and grading then never returns.
+    monkeypatch.setattr(rollout_parallel, "_workers", 2)
+    previous = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        calls = [lambda: (os.getpid(), signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)] * 64
+        results = rollout_parallel.run_calls(calls)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    assert all(pid != os.getpid() for pid, _ in results), "the calls must run in workers"
+    assert all(is_default for _, is_default in results)

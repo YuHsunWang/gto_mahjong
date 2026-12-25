@@ -148,13 +148,21 @@ export function trainerScreen(root) {
         step: state.step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
-      record('trainer', feedback, state.scheme.id);
-      history.push({ decision: frozen, feedback });
-      saveHistory();
+      // 胡／過 is not graded (no feedback), so it skips the feedback screen.
+      if (feedback) {
+        record('trainer', feedback, state.scheme.id);
+        history.push({ decision: frozen, feedback });
+        saveHistory();
+      }
       if (state.decision.type === 'outcome') {
         recordOutcome('trainer', state.session_id, state.scheme.id);
       }
-      phase = 'feedback';
+      if (feedback) {
+        phase = 'feedback';
+      } else {
+        frozen = null;
+        phase = 'awaiting';
+      }
     } catch (error) {
       showError(error);
       if (error.status === 409) {
@@ -504,6 +512,27 @@ export function trainerScreen(root) {
     return bar;
   }
 
+  // 胡／過 (#136). The pass button's price is stated because it cannot be taken back.
+  function winButtons(decision) {
+    const bar = document.createElement('div');
+    bar.className = 'callbar';
+    const prompt = document.createElement('p');
+    prompt.append(`${seatRole(decision.discarder, decision.position.seat)}打出 `, tileMark(decision.offered_tile), '，要胡嗎？');
+    bar.append(prompt);
+    [['胡', 0, 'call-btn'], ['過', null, 'call-btn pass']].forEach(([label, option, cls]) => {
+      const button = document.createElement('button');
+      button.className = cls;
+      button.textContent = label;
+      button.addEventListener('click', () => act({ action: 'win', option }, option === 0 ? '胡牌中…' : '繼續中…'));
+      bar.append(button);
+    });
+    const rule = document.createElement('small');
+    rule.className = 'callbar-note';
+    rule.textContent = '過了之後，到你下次打牌前不能胡這張';
+    bar.append(rule);
+    return bar;
+  }
+
   // The choices of a call or kong for the coach, highest estimate first.
   function answerRows(decision) {
     return [null, ...decision.options.keys()].map((index) => ({
@@ -605,6 +634,11 @@ export function trainerScreen(root) {
       }), hint);
     } else if (decision.type === 'kong') {
       board.append(feltEl(decision.position), optionButtons(decision, '要槓嗎？'));
+    } else if (decision.type === 'win') {
+      board.append(feltEl(decision.position, {
+        offeredFrom: decision.discarder,
+        handOptions: { drawnTile: null },
+      }), winButtons(decision));
     } else if (decision.type === 'call') {
       board.append(feltEl(decision.position, {
         offeredFrom: decision.discarder,
@@ -685,9 +719,10 @@ export function trainerScreen(root) {
       const decision = frozen;
       const board = document.createElement('section');
       board.className = 'table-board';
+      const offered = decision.type === 'call' || decision.type === 'win';
       board.append(feltEl(decision.position, {
-        offeredFrom: decision.type === 'call' ? decision.discarder : null,
-        handOptions: { drawnTile: decision.type === 'call' ? null : decision.position.drawn_tile },
+        offeredFrom: offered ? decision.discarder : null,
+        handOptions: { drawnTile: offered ? null : decision.position.drawn_tile },
       }), thinkingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;

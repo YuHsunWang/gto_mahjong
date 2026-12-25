@@ -701,6 +701,7 @@ button {
   justify-content: center;
 }
 .callbar p { margin: 0 6px 0 0; font-weight: 700; white-space: nowrap; }
+.callbar-note { flex: 0 0 100%; text-align: center; color: var(--ink-dim); }
 
 .callbar .call-btn {
   display: flex;

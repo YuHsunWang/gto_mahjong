@@ -9,6 +9,7 @@ from taimahjong.trainer import (
     CallOption,
     KongOption,
     TrainerCallDecision,
+    TrainerWinDecision,
     TrainerDecision,
     TrainerKongDecision,
     TrainerOutcome,
@@ -53,7 +54,8 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
 
         monkeypatch.setattr(Random, "shuffle", fixed_wall)
         game = play_trainer(1, human_seat=winner, rules=configured_rules)
-        return next(game)
+        item = next(game)
+        return game.send(True) if isinstance(item, TrainerWinDecision) else item
 
     # The bot discards its draw, allowing seat 1 to win immediately by ron.
     if outcome == "ron":
@@ -816,3 +818,111 @@ def test_trainer_position_preserves_discards_called_out_of_river():
     assert opponent.discard_count == 6
     assert len(opponent.river) == 4
     assert opponent.view().lookup_turn == 7
+
+
+# --- 過水 (#136) -------------------------------------------------------------
+
+_WAIT_2S = 19  # the waiting hand below wins on 2s or 5s
+_WAIT_5S = 22
+_NEUTRAL = 8  # 9m: completes nothing and offers no call to anyone
+
+
+def _furiten_game(monkeypatch, human_seat, draws, waiting_seats=None, rules=DEFAULT_RULES, declare=False):
+    """A fixed deal: waiting seats hold a 2s/5s wait, bots discard what they draw.
+
+    ``draws`` lists the live draws in turn order from the dealer (seat 0).
+    The wall repeats tiles beyond four copies, so the declaration EV (which
+    samples the unseen tiles) is replaced by a fixed answer.
+    """
+    from random import Random
+    from types import SimpleNamespace
+
+    import taimahjong.trainer as trainer
+    from taimahjong.tiles import parse_tiles
+
+    def tiles_of(text, minus=None):
+        counts = list(parse_tiles(text))
+        if minus is not None:
+            counts[minus] -= 1
+        return [index for index, copies in enumerate(counts) for _ in range(copies)]
+
+    waiting = tiles_of("111m456789p234s55789s", minus=_WAIT_2S)
+    scattered = tiles_of("147m147p147s1234567z")
+    waiting_seats = {human_seat} if waiting_seats is None else waiting_seats
+    hands = [waiting if seat in waiting_seats else scattered for seat in range(4)]
+    live = [_NEUTRAL] * 20 + list(reversed(draws))
+
+    def fixed_wall(_rng, tiles):
+        dealt = [hands[seat][index] for index in range(16) for seat in range(4)]
+        tiles[:] = live + [0] * 14 + list(reversed(dealt))
+
+    monkeypatch.setattr(Random, "shuffle", fixed_wall)
+    monkeypatch.setattr(trainer, "_choose_discard", lambda _seat, drawn, *_, **_kw: (drawn, False))
+    monkeypatch.setattr(trainer, "_declaration_advice", lambda *_a, **_k: SimpleNamespace(should_declare=declare))
+    return play_trainer(1, human_seat=human_seat, rules=rules)
+
+
+def _skip_calls(game, item):
+    while isinstance(item, (TrainerCallDecision, TrainerKongDecision)):
+        item = game.send(None)
+    return item
+
+
+def test_passed_ron_blocks_the_same_tile_until_the_humans_own_discard(monkeypatch):
+    # Seat 0 and seat 1 both discard 2s before the human (seat 2) moves; seat 3
+    # discards 2s after the human's own discard.
+    game = _furiten_game(monkeypatch, 2, [_WAIT_2S, _WAIT_2S, _NEUTRAL, _WAIT_2S])
+    item = next(game)
+    assert isinstance(item, TrainerWinDecision)
+    assert (item.offered_tile, item.discarder) == (_WAIT_2S, 0)
+
+    item = _skip_calls(game, game.send(False))
+    # Seat 1's 2s is 過水: no win offered, the human goes on to draw and discard.
+    assert isinstance(item, TrainerDecision)
+    assert item.position.drawn_tile == _NEUTRAL
+
+    item = _skip_calls(game, game.send(_NEUTRAL))
+    assert isinstance(item, TrainerWinDecision), "own discard must lift 過水"
+    assert item.discarder == 3
+    outcome = game.send(True)
+    assert isinstance(outcome, TrainerOutcome)
+    assert outcome.outcome == "ron" and outcome.human_won and outcome.discarder == 3
+
+
+def test_passed_ron_does_not_block_a_different_winning_tile(monkeypatch):
+    game = _furiten_game(monkeypatch, 2, [_WAIT_2S, _WAIT_5S])
+    item = next(game)
+    assert isinstance(item, TrainerWinDecision)
+    item = _skip_calls(game, game.send(False))
+    assert isinstance(item, TrainerWinDecision)
+    assert (item.offered_tile, item.discarder) == (_WAIT_5S, 1)
+
+
+def test_passed_ron_goes_to_the_next_claimant(monkeypatch):
+    # Seats 1 (human) and 2 both wait on 2s; nearest-claimant ron offers it to
+    # the human first, and a pass hands the win to seat 2.
+    assert DEFAULT_RULES.multi_ron == "nearest"
+    game = _furiten_game(monkeypatch, 1, [_WAIT_2S], waiting_seats={1, 2})
+    item = next(game)
+    assert isinstance(item, TrainerWinDecision)
+    outcome = game.send(False)
+    assert isinstance(outcome, TrainerOutcome)
+    assert outcome.outcome == "ron" and outcome.winner == 2 and not outcome.human_won
+
+
+def test_win_choice_must_be_a_bool(monkeypatch):
+    game = _furiten_game(monkeypatch, 2, [_WAIT_2S])
+    assert isinstance(next(game), TrainerWinDecision)
+    with pytest.raises(ValueError):
+        game.send(None)
+
+
+def test_migi_declared_human_wins_without_a_choice(monkeypatch):
+    # Seat 0 discards 9m, the human (seat 1) draws and discards 9m and
+    # declares; seat 2 then discards 2s.
+    game = _furiten_game(monkeypatch, 1, [_NEUTRAL, _NEUTRAL, _WAIT_2S], declare=True)
+    item = _skip_calls(game, next(game))
+    assert isinstance(item, TrainerDecision)
+    outcome = _skip_calls(game, game.send(_NEUTRAL))
+    assert isinstance(outcome, TrainerOutcome), outcome
+    assert outcome.outcome == "ron" and outcome.human_won and outcome.migi_declared

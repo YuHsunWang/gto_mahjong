@@ -138,3 +138,28 @@ def test_a_newer_job_cancels_one_that_has_not_started():
     gate.set()
     assert running.result(timeout=10) == "first"
     assert latest.result(timeout=10) == "latest"
+
+
+def test_answering_a_ron_offer_starts_the_next_decisions_grading(monkeypatch):
+    # 胡／過 returns early because it is ungraded; the discard after a 過 must
+    # still be prepared while the player thinks, like after any other answer.
+    from taimahjong.analysis import AnalysisContext
+    from taimahjong.trainer import TrainerWinDecision, play_trainer
+
+    monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+    following = next(play_trainer(1))
+    offer = TrainerWinDecision(following.position, 0, 1)
+
+    def game():
+        yield offer
+        yield following
+
+    generator = game()
+    session = api._TrainerSession(1, 0, 0, generator, next(generator), AnalysisContext())
+    api._store_session("win-then-discard", session)
+    response = TestClient(api.app).post(
+        "/api/trainer/win-then-discard/act", json={"step": 0, "action": "win", "option": None},
+    )
+    assert response.status_code == 200
+    assert session.precompute is not None
+    _wait("win-then-discard")
