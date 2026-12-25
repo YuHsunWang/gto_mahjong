@@ -3,7 +3,7 @@
 // and are checked against production grading offline.
 
 import { get, post, showError } from './api.js';
-import { tileEl, parseCompact, faceText } from './tiles.js';
+import { joined, parseCompact, tileEl, tileMark, tileProse } from './tiles.js';
 import { computingEl } from './table.js';
 
 function lessonCard(lesson, onOpen) {
@@ -11,16 +11,35 @@ function lessonCard(lesson, onOpen) {
   card.type = 'button';
   card.className = 'lesson-card';
   card.innerHTML = `<div class="card-head"><span class="card-name">${lesson.title}</span></div>`
-    + `<div class="card-desc">${lesson.subtitle}</div>`;
+    + '<div class="card-desc"></div>';
+  card.querySelector('.card-desc').append(...tileProse(lesson.subtitle));
   card.addEventListener('click', () => onOpen(lesson));
   return card;
 }
 
-function tileRow(hand) {
+function tileRow(hand, { size = 'lg', classes = '' } = {}) {
   const row = document.createElement('div');
-  row.className = 'lesson-tiles';
-  parseCompact(hand).forEach((tile) => row.append(tileEl(tile, { size: 'lg' })));
+  row.className = `lesson-tiles ${classes}`.trim();
+  parseCompact(hand).forEach((tile) => row.append(tileEl(tile, { size })));
   return row;
+}
+
+function headerRow(labels) {
+  const head = document.createElement('tr');
+  labels.forEach((label) => {
+    const th = document.createElement('th');
+    th.textContent = label;
+    head.append(th);
+  });
+  head.lastChild.className = 'ukeire';
+  return head;
+}
+
+function ukeireCell({ ukeire }) {
+  const cell = document.createElement('td');
+  cell.className = 'ukeire';
+  cell.append(...(ukeire.length ? joined(ukeire.map((u) => [tileMark(u.tile)]), ' ') : ['—']));
+  return cell;
 }
 
 function discardTable(discards, recommendTile) {
@@ -28,26 +47,18 @@ function discardTable(discards, recommendTile) {
   wrap.className = 'evtable-wrap';
   const table = document.createElement('table');
   table.className = 'evtable';
-  const head = document.createElement('tr');
-  ['打牌', '向聽', '進張', '接受牌'].forEach((label) => {
-    const th = document.createElement('th');
-    th.textContent = label;
-    head.append(th);
-  });
-  table.append(head);
+  table.append(headerRow(['打牌', '向聽', '進張', '接受牌']));
   // Engine order is best-first (shanten asc, ukeire desc); show the top rows.
   discards.slice(0, 6).forEach((entry) => {
     const tr = document.createElement('tr');
     if (entry.discard === recommendTile) tr.classList.add('best-row');
     const cut = document.createElement('td');
-    cut.textContent = faceText(entry.discard);
+    cut.append(tileMark(entry.discard));
     const shanten = document.createElement('td');
     shanten.textContent = String(entry.shanten_after);
     const total = document.createElement('td');
     total.textContent = String(entry.total);
-    const tiles = document.createElement('td');
-    tiles.textContent = entry.ukeire.map((u) => faceText(u.tile)).join(' ') || '—';
-    tr.append(cut, shanten, total, tiles);
+    tr.append(cut, shanten, total, ukeireCell(entry));
     table.append(tr);
   });
   wrap.append(table);
@@ -59,24 +70,16 @@ function compareTable(rows) {
   wrap.className = 'evtable-wrap';
   const table = document.createElement('table');
   table.className = 'evtable';
-  const head = document.createElement('tr');
-  ['選擇', '向聽', '進張', '接受牌'].forEach((label) => {
-    const th = document.createElement('th');
-    th.textContent = label;
-    head.append(th);
-  });
-  table.append(head);
+  table.append(headerRow(['選擇', '向聽', '進張', '接受牌']));
   rows.forEach((row) => {
     const tr = document.createElement('tr');
     const label = document.createElement('td');
-    label.textContent = row.label;
+    label.append(...tileProse(row.label));
     const shanten = document.createElement('td');
     shanten.textContent = String(row.result.shanten);
     const total = document.createElement('td');
     total.textContent = String(row.result.total);
-    const tiles = document.createElement('td');
-    tiles.textContent = row.result.ukeire.map((u) => faceText(u.tile)).join(' ') || '—';
-    tr.append(label, shanten, total, tiles);
+    tr.append(label, shanten, total, ukeireCell(row.result));
     table.append(tr);
   });
   wrap.append(table);
@@ -123,7 +126,7 @@ function lessonScreen(root, lesson, backToList) {
       const melds = document.createElement('div');
       melds.className = 'note';
       melds.textContent = '你的副露';
-      root.append(melds, tileRow(lesson.own_melds.join('')));
+      root.append(melds, tileRow(lesson.own_melds.join(''), { size: 'sm' }));
     }
     const context = document.createElement('div');
     context.className = 'note';
@@ -137,19 +140,19 @@ function lessonScreen(root, lesson, backToList) {
       label.className = 'note';
       label.textContent = opponent.seat === lesson.seat ? '你的牌河'
         : `對手 ${opponent.seat}：${opponent.declared_at == null ? '未報聽' : `已報聽（第 ${opponent.declared_at + 1} 張棄牌）`}`;
-      river.append(label, tileRow(opponent.river));
+      river.append(label, tileRow(opponent.river, { size: 'sm', classes: 'lesson-tiles--river' }));
       root.append(river);
     });
   }
 
   const question = document.createElement('div');
   question.className = 'lesson-question';
-  question.textContent = lesson.question;
+  question.append(...tileProse(lesson.question));
   root.append(question);
 
   const answer = document.createElement('div');
   answer.className = 'lesson-answer';
-  answer.textContent = lesson.answer;
+  answer.append(...tileProse(lesson.answer));
   root.append(answer);
 
   if (lesson.kind !== 'danger') {
@@ -167,7 +170,10 @@ function lessonScreen(root, lesson, backToList) {
   points.className = 'lesson-points';
   lesson.points.forEach((text, index) => {
     const p = document.createElement('p');
-    p.innerHTML = `<span class="lesson-point-n">${index + 1}</span>${text}`;
+    const number = document.createElement('span');
+    number.className = 'lesson-point-n';
+    number.textContent = String(index + 1);
+    p.append(number, ...tileProse(text));
     points.append(p);
   });
   root.append(points);
