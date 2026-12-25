@@ -14,6 +14,7 @@ and send back only their results. Without ``fork`` the calls run serially.
 from __future__ import annotations
 
 import multiprocessing
+import signal
 import threading
 import warnings
 from typing import Callable, Sequence, TypeVar
@@ -43,6 +44,11 @@ def _child_init() -> None:
     # A forked worker never forks again.
     global _workers
     _workers = 1
+    # The web server handles these signals itself and a fork inherits that, so
+    # the pool's SIGTERM would be swallowed and the pool would wait forever.
+    # Ctrl-C reaches the whole process group; the parent decides when to stop.
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def _run_chunk(bounds: tuple[int, int]) -> list[object]:
@@ -78,6 +84,10 @@ def run_calls(calls: Sequence[Callable[[], T]]) -> list[T]:
             context = multiprocessing.get_context("fork")
             with context.Pool(count, initializer=_child_init) as pool:
                 parts = pool.map(_run_chunk, chunks)
+                # Let the workers leave by themselves rather than by signal: one
+                # that is still starting has not reset its handlers yet.
+                pool.close()
+                pool.join()
     finally:
         _calls = None
         _lock.release()
