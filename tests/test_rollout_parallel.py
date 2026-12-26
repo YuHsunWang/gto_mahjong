@@ -87,7 +87,10 @@ def test_parallel_ranking_equals_serial_ranking(monkeypatch, context):
 
 
 def test_parallel_pass_value_equals_serial(monkeypatch, context):
-    position = quiz.generate_position(11, context)
+    # evaluate_pass is called without declared melds, so the seed must deal a
+    # meld-free hand; seed 15 does once declined calls keep their turn order.
+    position = quiz.generate_position(15, context)
+    assert not position.own_melds and not position.own_kongs
     hand = list(position.hand)
     hand[position.drawn_tile] -= 1
     kwargs = dict(

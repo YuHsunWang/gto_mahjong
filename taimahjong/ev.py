@@ -1174,13 +1174,24 @@ def _sample_production_world(
     rng.shuffle(pool)
     # The unseen pool includes the retained dead wall; the horizon does not
     # determine whether a normal draw is the last live tile.
-    live_remaining = (
+    known_remaining = (
         context_template.wall_remaining
         if isinstance(context_template, WinValueContext)
-        and context_template.wall_remaining is not None
-        else max(0, len(pool) - FLOWERLESS_DEAD_WALL_TILES)
+        else None
     )
-    wall = tuple(pool[:min(4 * turns, live_remaining)])
+    live_remaining = (
+        max(0, len(pool) - FLOWERLESS_DEAD_WALL_TILES)
+        if known_remaining is None
+        else known_remaining
+    )
+    horizon = min(4 * turns, live_remaining)
+    if known_remaining is not None and turns == remaining_draws(
+        hand, wall_remaining=known_remaining,
+    ):
+        # ``turns`` floors away the partial last round, but opponents still
+        # draw those tiles.  A shorter explicit horizon stays as requested.
+        horizon = live_remaining
+    wall = tuple(pool[:horizon])
     return _TrialWorld(
         tuple(players),
         wall,
@@ -1557,6 +1568,7 @@ def evaluate_pass(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     rules: RulesConfig = DEFAULT_RULES,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+    next_seat: int | None = None,
 ) -> EVRankEntry:
     """Value declining a call: the same terminal path with no opening discard.
 
@@ -1565,6 +1577,10 @@ def evaluate_pass(
     comparison between them is meaningless.  This resolves the identical
     four-seat terminals from the undisturbed hand, so ``net_ev`` is directly
     comparable with any :func:`ev_rank` entry drawn under the same seed.
+
+    ``next_seat`` is the seat that draws once the call is declined, i.e. the
+    one after the discarder.  It defaults to the seat after the acting one,
+    which is right only when the acting seat itself discarded.
     """
     if sims < 1 or turns < 0:
         raise ValueError("sims must be positive and turns non-negative")
@@ -1577,16 +1593,18 @@ def evaluate_pass(
     views = tuple(opponents)
     base_seed = random.randrange(2**64) if seed is None else seed
     calibration_active = calibration is not None
-    worlds, acting, next_seat, streak, seat_to_opponent = _production_worlds(
+    worlds, acting, default_next, streak, seat_to_opponent = _production_worlds(
         hand, seen, views, turns, context_template,
         base_seed, sims, calibration, opponent_shanten=opponent_shanten,
     )
+    first_seat = default_next if next_seat is None else next_seat
+
     def resolve_one(world):
         return resolve_terminal_distribution(
             world.players,
             world.wall,
             acting,
-            next_seat,
+            first_seat,
             None,
             _production_discard_policy,
             random.Random(world.terminal_seed),
@@ -1612,6 +1630,75 @@ def evaluate_pass(
     return _rollout_entry(
         -1, tuple(terminals), acting, len(views), strata, seat_to_opponent,
     )
+
+
+def robbed_kong_risk(
+    hand: tuple[int, ...] | list[int],
+    tile: int,
+    opponents: tuple[OpponentView, ...] | list[OpponentView],
+    visible: tuple[int, ...] | list[int],
+    turns: int,
+    base_seed: int,
+    sims: int,
+    dealer_streak: int = 0,
+    context_template: WinContext | WinValueContext | None = None,
+    calibration: Calibration | None = None,
+    scheme: ScoringScheme = DEFAULT_SCHEME,
+    rules: RulesConfig = DEFAULT_RULES,
+    opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+) -> tuple[float, float]:
+    """Probability that an added kong is robbed, and its mean signed payment.
+
+    ``hand`` no longer holds ``tile`` and ``visible`` already counts it, while
+    ``context_template`` still carries the pon: a robbery resolves before the
+    kong exists.  Claims are priced exactly like those on a discard of
+    ``tile``.  The payment is unconditional, so a caller adds it to
+    ``(1 - probability)`` times the value of the kong that stands.
+    """
+    from .rollout import (
+        _calibrated_claim_probabilities,
+        _ron_claims,
+        _winner_distribution,
+    )
+    from .selfplay import _settlement
+
+    worlds, acting, _, _, _ = _production_worlds(
+        validate_counts(hand), validate_counts(visible), tuple(opponents), turns,
+        context_template, base_seed, sims, calibration,
+        opponent_shanten=opponent_shanten,
+    )
+    probability = payment = 0.0
+    for world in worlds:
+        players = list(world.players)
+        if calibration is None:
+            claims = dict(_ron_claims(players, acting, tile, rules))
+            branches = [(1.0, {
+                seat: (completed, tile) for seat, completed in claims.items()
+            })] if claims else []
+        else:
+            probabilities, estimates = _calibrated_claim_probabilities(
+                players, acting, tile, acting,
+                _calibrated_ron(calibration, acting, world.ron_value_hands),
+            )
+            branches = [
+                (share, {
+                    seat: (estimates[seat].winning_hand, estimates[seat].scoring_tile)
+                    for seat in winners
+                })
+                for winners, share in _winner_distribution(
+                    probabilities, acting, rules,
+                ).items()
+                if winners
+            ]
+        for share, winners in branches:
+            probability += share
+            for seat, (completed, scoring_tile) in winners.items():
+                deltas, _ = _settlement(
+                    "ron", seat, acting, players, completed, scoring_tile,
+                    dealer_streak, scheme, robbed_kong=True, rules=rules,
+                )
+                payment += share * deltas[acting]
+    return probability / len(worlds), payment / len(worlds)
 
 
 def ev_rank(
