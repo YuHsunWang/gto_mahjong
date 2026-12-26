@@ -63,6 +63,13 @@ def snapshot(page, theme, name, width):
 
 
 
+def open_settings(page):
+    page.get_by_role('button', name='設定', exact=True).click()
+    dialog = page.get_by_role('dialog', name='設定')
+    dialog.wait_for()
+    return dialog
+
+
 def check_lobby(browser, url):
     """The chosen cards must retain all seven routes and preference behavior."""
     entries = [
@@ -79,21 +86,30 @@ def check_lobby(browser, url):
     try:
         page.goto(url)
         for theme in 'ABCD':
-            page.get_by_role('combobox', name='牌桌風格', exact=True).select_option(theme)
             for width in (1280, 390, 320):
                 page.set_viewport_size({'width': width, 'height': 900 if width == 1280 else 844})
+                dialog = open_settings(page)
+                dialog.get_by_role('combobox', name='牌桌風格', exact=True).select_option(theme)
+                assert dialog.locator('.home-settings .scheme-toggle button').count() == 2
+                assert dialog.get_by_role('checkbox', name='打牌免確認（一點即切）', exact=True).is_visible()
+                assert dialog.evaluate("""(el) => {
+                  const box = el.getBoundingClientRect();
+                  return el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('button, select, input, label')].every(c => {
+                    const r = c.getBoundingClientRect();
+                    return r.left >= box.left && r.right <= box.right;
+                  });
+                }"""), (theme, width)
+                dialog.get_by_role('button', name='完成').click()
+                dialog.wait_for(state='hidden')
                 page.mouse.move(0, 0)
                 page.wait_for_function("[...document.querySelectorAll('.lobby a')].every(el => getComputedStyle(el).transform === 'none')")
                 cards = page.locator('.lobby a')
                 assert cards.count() == 7
                 assert cards.evaluate_all('(cards) => cards.map(c => c.hash)') == ['#/' + route for route, _ in entries]
-                assert page.locator('.lobby-art').count() == 5
+                assert page.locator('.lobby-art').count() == 4
                 assert page.locator('.lobby-progress').all_text_contents() == ['還沒練過'] * 4
-                assert page.locator('.home-settings .scheme-toggle button').count() == 2
-                assert page.get_by_role('combobox', name='牌桌風格', exact=True).is_visible()
-                assert page.get_by_role('checkbox', name='打牌免確認（一點即切）', exact=True).is_visible()
                 problems = page.evaluate("""() => {
-                  const nodes = [...document.querySelectorAll('.lobby a, .lobby-name, .lobby-desc, .lobby-progress, .lobby-art, .home-settings label, .home-settings button')];
+                  const nodes = [...document.querySelectorAll('.lobby a, .lobby-name, .lobby-desc, .lobby-progress, .lobby-start, .lobby-dock button, .teacher .coach-line, .home-bar button')];
                   return nodes.filter(el => {
                     const r = el.getBoundingClientRect();
                     return r.left < 0 || r.right > innerWidth + .5 || el.scrollWidth > el.clientWidth + 1;
@@ -101,12 +117,18 @@ def check_lobby(browser, url):
                 }""")
                 assert not problems, (theme, width, problems)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                boxes = page.locator('.lobby-card').evaluate_all('(cards) => cards.map(c => {const r=c.getBoundingClientRect(); return {x:r.x, y:r.y, width:r.width};})')
-                assert len({round(box['width']) for box in boxes}) == 1
+                boxes = page.locator('.lobby-card').evaluate_all('(cards) => cards.map(c => {const r=c.getBoundingClientRect(); return {x:r.x, y:r.y, right:r.right, bottom:r.bottom, width:Math.round(r.width)};})')
+                first, others = boxes[0], boxes[1:]
+                assert len({box['width'] for box in boxes}) == 1
+                assert len({box['x'] for box in others}) == 1
                 if width == 1280:
-                    assert len({box['y'] for box in boxes}) == 2
+                    # She stands between the full game and the three drills, and nothing needs scrolling.
+                    line = page.locator('.teacher .coach-line').bounding_box()
+                    assert first['right'] < line['x'] and line['x'] + line['width'] < others[0]['x']
+                    assert abs(first['y'] - others[0]['y']) < 1 and abs(first['bottom'] - others[-1]['bottom']) < 1
+                    assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
                 else:
-                    assert len({box['x'] for box in boxes}) == 1
+                    assert first['x'] == others[0]['x']
                 if width == 1280 or (width == 390 and theme in 'AD'):
                     page.screenshot(path=str(SHOTS / f'r5-{theme}-lobby-{width}.png'), full_page=True)
             page.set_viewport_size({'width': 1280, 'height': 900})
@@ -129,17 +151,31 @@ def check_lobby(browser, url):
                     page.get_by_role('heading', name=heading).wait_for()
                     page.wait_for_load_state('networkidle', timeout=180000)
             page.goto(url)
-        # Header order (scheme pills, theme select, one-tap checkbox), then the coach, then the cards.
+        # Settings, the four modes, then the dock with the coach picker last.
         page.goto(url)
         page.locator('.skip-link').focus()
-        for selector in ('.scheme-toggle button:nth-of-type(1)', '.scheme-toggle button:nth-of-type(2)', '.theme-control select', '.home-settings input', '.coach-picker input:checked', '.lobby-card:first-child'):
+        for selector in ('.home-bar button', *(f'.lobby-card:nth-child({n})' for n in range(1, 5)), *(f'.lobby-dock > :nth-child({n})' for n in range(1, 5))):
             page.keyboard.press('Tab')
             assert page.locator(selector).evaluate('(el) => el === document.activeElement'), selector
+        # The dialog takes the focus, Esc closes it and gives the focus back.
+        opener = page.get_by_role('button', name='設定', exact=True)
+        opener.focus()
+        page.keyboard.press('Enter')
+        dialog = page.get_by_role('dialog', name='設定')
+        assert dialog.evaluate('(el) => el.contains(document.activeElement)')
+        page.keyboard.press('Escape')
+        dialog.wait_for(state='hidden')
+        assert opener.evaluate('(el) => el === document.activeElement')
+        open_settings(page)
+        page.mouse.click(5, 400)
+        dialog.wait_for(state='hidden')
+        open_settings(page)
         page.get_by_role('button', name='底5台2', exact=True).click()
         assert page.evaluate("localStorage.getItem('mj-scheme')") == '5-2'
         checkbox = page.get_by_role('checkbox', name='打牌免確認（一點即切）', exact=True)
         checkbox.check()
         page.reload()
+        open_settings(page)
         assert checkbox.is_checked()
         assert page.get_by_role('button', name='底5台2', exact=True).get_attribute('class') == 'active'
         checkbox.uncheck()
@@ -154,10 +190,13 @@ def check_lobby(browser, url):
         page.reload()
         assert page.locator('.lobby-progress').all_text_contents() == ['已答 1，品質 100%'] * 3 + ['已答 1 次選牌，正確率 100%']
         assert page.locator('.lobby-progress.played').count() == 4
+        # A new stake refreshes the counts behind the dialog and leaves it open.
+        open_settings(page)
         page.get_by_role('button', name='底3台1', exact=True).click()
+        assert dialog.is_visible()
         assert page.locator('.lobby-progress').all_text_contents() == ['還沒練過'] * 3 + ['已答 1 次選牌，正確率 100%']
         assert not errors, errors
-        print('Lobby: PASS (7 routes × click/Enter × A/B/C/D; 320/390/1280px; Tab order, progress, header preferences; console errors=0)', flush=True)
+        print('Lobby: PASS (7 routes × click/Enter × A/B/C/D; 320/390/1280px; Tab order, progress, settings dialog; console errors=0)', flush=True)
     finally:
         context.close()
 
@@ -175,6 +214,7 @@ def run(browser, url):
         window.themeBeforeCSS = document.documentElement.dataset.tableTheme;
     }).observe(document, {subtree: true, childList: true});""")
     page.goto(url)
+    open_settings(page)
     select = page.get_by_role('combobox', name='牌桌風格', exact=True)
     assert select.input_value() == 'A'
     assert page.evaluate('window.themeBeforeCSS') == 'A'
@@ -194,6 +234,7 @@ def run(browser, url):
         assert page.locator('html').get_attribute('data-table-theme') == theme
         assert page.evaluate("localStorage.getItem('mj-table-theme')") == theme
         page.reload()
+        open_settings(page)
         assert select.input_value() == theme
         assert page.evaluate('window.themeBeforeCSS') == theme
         rows[theme] = audit_tokens(page)
@@ -206,14 +247,17 @@ def run(browser, url):
             s.getPropertyValue('--' + k).trim().toLowerCase() === [t.page, t.feltLo, t.felt, t.feltHi, t.rail, t.railHi, t.face, t.back][i].toLowerCase());
         }""")
         assert palette, theme
+        page.keyboard.press('Escape')
         snapshot(page, theme, 'lobby', 1280)
         page.set_viewport_size({'width': 390, 'height': 844})
+        page.screenshot(path=str(SHOTS / f'r4-{theme}-lobby-390.png'), full_page=True)
+        open_settings(page)
         assert select.is_visible()
         assert select.bounding_box()['x'] + select.bounding_box()['width'] <= 390
-        page.screenshot(path=str(SHOTS / f'r4-{theme}-lobby-390.png'), full_page=True)
     # Invalid persisted choices and read/write failures must fall back silently.
     page.evaluate("localStorage.setItem('mj-table-theme', 'invalid')")
     page.reload()
+    open_settings(page)
     assert select.input_value() == 'A'
     page.evaluate("""() => {
       const set = Storage.prototype.setItem;
@@ -224,12 +268,14 @@ def run(browser, url):
     page.add_init_script("""const get = Storage.prototype.getItem;
       Storage.prototype.getItem = function(k) { if (k === 'mj-table-theme') throw Error('blocked'); return get.call(this, k); };""")
     page.reload()
+    open_settings(page)
     assert select.input_value() == 'A'
     blocked = context.new_page()
     blocked.on('pageerror', lambda error: errors.append(str(error)))
     blocked.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
     blocked.add_init_script("Storage.prototype.getItem = Storage.prototype.setItem = () => { throw Error('blocked'); };")
     blocked.goto(url)
+    open_settings(blocked)
     blocked_select = blocked.get_by_role('combobox', name='牌桌風格', exact=True)
     assert blocked_select.input_value() == 'A'
     blocked_select.select_option('D')
