@@ -14,8 +14,10 @@ const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
 const SEAT_LABELS = { 0: '莊家', 1: '莊的下家', 2: '莊的對家', 3: '莊的上家' };
 
+const CALL_LABELS = { chi: '吃', pon: '碰', kong: '大明槓' };
+
 function callLabel(option) {
-  return (option.kind === 'pon' ? '碰' : '吃');
+  return CALL_LABELS[option.kind];
 }
 
 // The labels below are lists of text and drawn tiles, ready for append().
@@ -115,6 +117,13 @@ export function trainerScreen(root) {
     render();
   }
 
+  // The hand's own loss goes in with its result, so an abandoned hand never
+  // counts. Without a kept record of the hand there is no loss to store.
+  function recordHand() {
+    recordOutcome('trainer', state.session_id, state.scheme.id,
+      history.length ? handSummary(history.map((item) => item.feedback)).loss : null);
+  }
+
   async function resume() {
     const sessionId = sessionStorage.getItem(SESSION_KEY);
     if (!sessionId) {
@@ -126,7 +135,7 @@ export function trainerScreen(root) {
       state = await get(`/api/trainer/${sessionId}`);
       history = loadHistory(state.session_id);
       if (state.decision.type === 'outcome') {
-        recordOutcome('trainer', state.session_id, state.scheme.id);
+        recordHand();
       }
       // A resumed server decision replaces any rejected in-flight snapshot.
       frozen = null;
@@ -155,7 +164,7 @@ export function trainerScreen(root) {
         saveHistory();
       }
       if (state.decision.type === 'outcome') {
-        recordOutcome('trainer', state.session_id, state.scheme.id);
+        recordHand();
       }
       if (feedback) {
         phase = 'feedback';

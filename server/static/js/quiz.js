@@ -119,9 +119,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
       chosenTile,
       seed,
       metadata,
-      primaryLabel: 'Questions',
-      primaryValue: session.decisions,
-      showHandLoss: false,
+      playsHands: false,
     }));
     return shell;
   }
