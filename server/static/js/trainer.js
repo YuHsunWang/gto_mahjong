@@ -3,13 +3,12 @@
 // sessionStorage so a page reload resumes the same hand.
 
 import { post, get, showError, randomSeed } from './api.js';
-import { portraitEl } from './coach.js';
+import { portraitEl, withCoach } from './coach.js';
 import { joined, tileEl, tileMark } from './tiles.js';
 import { feltEl, handEl, computingEl, discardHint, seatRole } from './table.js';
 import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeToggle, schemeParams } from './scheme.js';
-import { withCoach } from './sparrow-coach.js';
 
 const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
