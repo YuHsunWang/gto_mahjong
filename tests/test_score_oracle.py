@@ -25,6 +25,7 @@ from taimahjong.trainer import (
     TrainerDecision,
     TrainerKongDecision,
     TrainerOutcome,
+    TrainerWinDecision,
     play_trainer,
 )
 
@@ -223,6 +224,8 @@ def next_hand(game, item, rng, call_rate, kong_rate):
         spot = item.position
         remaining = tuple(4 - count for count in spot.visible_counts)
         return game.send(ev._production_discard_policy(spot.hand, remaining, len(spot.own_melds) + len(spot.own_kongs)))
+    if isinstance(item, TrainerWinDecision):
+        return game.send(True)  # finish the hand, so its score is checked
     rate = kong_rate if isinstance(item, TrainerKongDecision) else call_rate
     return game.send(rng.randrange(len(item.options)) if rng.random() < rate else None)
 
@@ -380,7 +383,8 @@ def test_action_ev_in_a_known_world(cases, seed, monkeypatch):
         game = play_trainer(seed * 1_000_003 + number, human_seat=human, dealer_streak=streak)
         item = next(game)
         while not isinstance(item, TrainerOutcome):
-            if not isinstance(item, TrainerDecision):
+            # A ron offer has no estimated value to compare; next_hand takes it.
+            if not isinstance(item, (TrainerDecision, TrainerWinDecision)):
                 table = game.gi_frame.f_locals  # the real hidden hands and the real wall
                 seats = [oracle.Seat(player.hand, [tuple(meld_tiles(meld)) for meld in player.melds],
                                      [tuple(kong_tiles(kong)) for kong in player.kongs], player.declared) for player in table["players"]]
