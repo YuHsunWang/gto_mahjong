@@ -1,0 +1,2 @@
+check	issue	allowed_regex
+tile_score	#164	^AssertionError: cases must cover a gap that only the scheme-scaled cut-offs colour correctly$

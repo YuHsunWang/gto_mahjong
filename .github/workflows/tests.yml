@@ -44,3 +44,51 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - name: pytest -m slow
         run: python -m pytest -q -m slow --durations=10
+
+  quality:
+    name: lint and dependency contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -r requirements-lint.txt
+      - name: ruff (correctness rules)
+        run: ruff check --no-cache taimahjong server scripts tests
+      - name: ruff (quiz bans)
+        run: ruff check --no-cache --config scripts/ruff-quiz.toml taimahjong/quiz.py
+      - name: import-linter
+        run: PYTHONPATH=. lint-imports --no-cache
+
+  browser-evidence:
+    name: browser checks and screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: run browser checks
+        run: PYTHONPATH=. scripts/run_browser_evidence.sh artifacts/browser
+      - name: upload screenshots
+        if: always()
+        id: evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-evidence-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/browser/
+          if-no-files-found: error
+          retention-days: 14
+      - name: link screenshots in the run summary
+        if: always() && steps.evidence.outputs.artifact-url != ''
+        run: |
+          echo "[Browser screenshots for ${{ github.event.pull_request.head.sha || github.sha }}](${{ steps.evidence.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/browser/summary.tsv >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

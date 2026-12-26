@@ -23,3 +23,35 @@ addopts = ["-m", "not slow"]
 markers = [
     "slow: exhaustive oracle sweeps and large simulations; excluded from the default run",
 ]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+# Phase A of the code-factory pilot: correctness rules only, every one an error.
+# Grow this list rule by rule; never switch to a blanket `select = ["ALL"]`.
+select = [
+    "F821",  # undefined name
+    "F822",  # undefined name in __all__
+    "F823",  # local variable referenced before assignment
+    "F811",  # redefinition of unused name
+    "F601",  # dictionary key literal repeated
+]
+
+[tool.importlinter]
+root_packages = ["taimahjong", "server"]
+
+[[tool.importlinter.contracts]]
+name = "Domain must not depend on the web server"
+type = "forbidden"
+source_modules = ["taimahjong"]
+forbidden_modules = ["server"]
+
+[[tool.importlinter.contracts]]
+name = "Tile primitives dependency direction"
+type = "layers"
+layers = [
+    "taimahjong.ukeire",
+    "taimahjong.shanten",
+    "taimahjong.tiles",
+]
