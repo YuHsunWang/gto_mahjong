@@ -319,7 +319,6 @@ export function handEl(handCounts, {
   const indistinguishableMarked = new Set();
   const scores = marks.scores || {};
   const scored = new Set();
-  const oneTap = localStorage.getItem('mj-onetap') === '1';
 
   tiles.forEach((tile, index) => {
     if (tile === 'gap') {
@@ -358,7 +357,7 @@ export function handEl(handCounts, {
     }
     if (onDiscard) {
       el.addEventListener('click', () => {
-        if (oneTap || lifted === el) {
+        if (lifted === el) {
           onDiscard(tile);
           return;
         }
@@ -386,9 +385,7 @@ export function handEl(handCounts, {
   return row;
 }
 
-export function discardHint() {
-  return localStorage.getItem('mj-onetap') === '1' ? '點一張牌打出' : '點一張牌，再點一次打出';
-}
+export const DISCARD_HINT = '點牌選取，再點同一張打出';
 
 // `content` is text, or a list mixing text with drawn tiles.
 export function computingEl(content) {

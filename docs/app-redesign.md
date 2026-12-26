@@ -122,6 +122,28 @@ Rules:
 - Every screen fits 1280, 390 and 320px wide with no sideways page scroll
   (the table itself may scroll inside its own box, as it does today).
 
+
+### Round 15 (2026-12-27): fewer choices, honest wording
+
+The owner approved this list after a review of every control on the way to the first
+decision. It replaces the parts of sections 1 to 3 below that it names.
+
+- **One way to discard.** A tap lifts a tile and a second tap on the same tile plays
+  it, in all four modes. The one-tap setting (`mj-onetap`) is gone; a saved value is
+  ignored. 攻守 used to answer on the first tap, so it now takes two more taps.
+- **開桌 deals at once.** The 開局 screen (section 2) is gone. Who deals first and a
+  numbered deal live in 設定 (`js/deal.js`). The dealer is remembered; the number is
+  used for one deal and then cleared, so the next table is random again.
+- **A failed load says so** and offers 再試一次. A lost connection keeps the hand; only
+  a hand the server no longer has is replaced by a new one.
+- **殘局 no longer names itself** 進攻題 or 防守題 before the answer. The label comes
+  with the review.
+- **The lobby cards carry no practice counts.** The table's 近期練習統計 has them.
+- **Wording states what the program does.** The evidence rail shows the tile and how
+  it was discarded; event numbers moved to the tooltip.
+
+Pictures: `docs/ui-baseline/after/lobby-round-15/`.
+
 ## Screens
 
 ### 1. 大廳 (home, `main.js`)

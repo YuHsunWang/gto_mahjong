@@ -5,9 +5,10 @@ import { attackDefenseScreen } from './attack-defense.js';
 import { trainerScreen } from './trainer.js';
 import { analyzeScreen, scoreScreen } from './tools.js';
 import { lessonsScreen } from './lessons.js';
-import { summary, hasLegacyStats } from './stats.js';
+import { hasLegacyStats } from './stats.js';
 import { tileEl } from './tiles.js';
 import { schemeToggle } from './scheme.js';
+import { dealControls } from './deal.js';
 import { lobbyDialog, modeCard, teacherEl } from './lobby.js';
 
 const app = document.getElementById('app');
@@ -34,21 +35,12 @@ function tableThemeControl() {
 
 // Lobby order also defines the native keyboard focus order.
 const MODES = [
-  { hash: '#/trainer', chars: '整場', desc: '打到底，每手講評', statsKey: 'trainer' },
-  { hash: '#/quiz', chars: '單手', desc: '只考關鍵一手', statsKey: 'quiz' },
-  { hash: '#/endgame', chars: '殘局', desc: '快摸完了，衝或守', statsKey: 'endgame' },
-  { hash: '#/attack-defense', chars: '攻守', desc: '先攻再守', statsKey: 'attack-defense' },
+  { hash: '#/trainer', chars: '整場', desc: '打一局，邊打邊學' },
+  { hash: '#/quiz', chars: '單手', desc: '只考關鍵一手' },
+  { hash: '#/endgame', chars: '殘局', desc: '快摸完了，衝或守' },
+  { hash: '#/attack-defense', chars: '攻守', desc: '同一手，攻守各選一張' },
 ];
 const DOCK = [['#/lessons', '教學'], ['#/score', '算台'], ['#/analyze', '打牌分析']];
-
-function statsLine(statsKey) {
-  let stats;
-  try { stats = summary(statsKey, statsKey === 'attack-defense' ? 'drill' : undefined); }
-  catch (_) { return '還沒練過'; }
-  if (!stats.decisions) return '還沒練過';
-  if (statsKey === 'attack-defense') return `已答 ${stats.decisions} 次選牌，正確率 ${stats.qualityScore}%`;
-  return `已答 ${stats.decisions}，品質 ${stats.qualityScore === null ? '—' : `${stats.qualityScore}%`}`;
-}
 
 function homeScreen(root) {
   const bar = document.createElement('header');
@@ -69,43 +61,32 @@ function homeScreen(root) {
   const modes = document.createElement('nav');
   modes.className = 'lobby-modes';
   modes.setAttribute('aria-label', '練習模式');
-  const cards = MODES.map((mode, index) => modeCard(mode, index, () => statsLine(mode.statsKey)));
-  modes.append(...cards.map((card) => card.link));
+  modes.append(...MODES.map(modeCard));
 
   const setting = document.createElement('div');
   setting.className = 'home-settings';
   // Other lobby preferences also read storage. A blocked store must still
   // leave the theme control usable with its default A.
-  try { setting.append(schemeToggle(() => cards.forEach((card) => card.refresh()))); } catch (_) {}
-  setting.append(tableThemeControl());
-  const label = document.createElement('label');
-  label.className = 'check';
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  try { box.checked = localStorage.getItem('mj-onetap') === '1'; } catch (_) {}
-  box.addEventListener('change', () => {
-    try { localStorage.setItem('mj-onetap', box.checked ? '1' : '0'); } catch (_) {}
-  });
-  label.append(box, document.createTextNode('打牌免確認（一點即切）'));
-  setting.append(label);
+  try { setting.append(schemeToggle(() => {})); } catch (_) {}
+  setting.append(tableThemeControl(), ...dealControls());
   const details = document.createElement('details');
   details.className = 'lobby-method';
   const summaryEl = document.createElement('summary');
-  summaryEl.textContent = '分數是怎麼算的';
+  summaryEl.textContent = '評分方式與限制';
   const footnote = document.createElement('p');
   footnote.className = 'footnote';
   let legacyStats = false;
   try { legacyStats = hasLegacyStats(); } catch (_) {}
-  footnote.textContent = '選項只依模型模擬到牌局結束的預期淨得分排序；P(胡牌)、P(流局)與胡牌值只作解讀。'
-    + '校準資料只來自內建機器人，缺表時會明示改用簡化估計，不代表真人牌局。'
-    + '預期淨得分來自反覆隨機模擬：貼著判定門檻的手會自動加碼精算，仍標「（邊緣）」者受殘餘取樣誤差影響。'
-    + '本桌無花牌（花牌建模為獨立的未來里程碑）。'
-    + (legacyStats ? ' 舊版未標底台的統計已保留為舊紀錄，未併入目前方案。' : '');
+  footnote.textContent = '整場、單手和殘局把牌局模擬到結束，依模型的預期淨得分排序；P(胡牌)、P(流局)與胡牌值只作解讀。'
+    + '校準資料只來自內建機器人，不代表真人牌局；缺少校準資料時改用簡化估計，牌桌的「分數是怎麼算的」會寫明。'
+    + '接近聽牌且評分接近門檻時，模型可能增加模擬次數；標示「邊緣」時，結果仍可能受抽樣影響。'
+    + '本桌無花牌。'
+    + (legacyStats ? '舊版未標底台的紀錄未計入。' : '');
   details.append(summaryEl, footnote);
 
   const { aside, picker } = teacherEl();
   const settings = lobbyDialog('settings', '設定', '完成', setting, details);
-  const coaches = lobbyDialog('coaches', '換教練', '就她了', picker);
+  const coaches = lobbyDialog('coaches', '換教練', '完成', picker);
   const dock = document.createElement('nav');
   dock.className = 'lobby-dock';
   dock.setAttribute('aria-label', '工具');

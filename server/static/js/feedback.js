@@ -16,7 +16,7 @@ export function publicEvidenceEl(decision) {
   const section = railDetailsEl('逐家公開證據', line('只核對該家報聽後，還留在自己牌河裡的同一張牌；不代表對其他家安全。'));
   section.className += ' public-evidence';
   if (source?.complete === true && source.source === 'trainer_public_v1') {
-    section.append(line(`公開來源 ${source.scope} · 截止 #${source.cutoff}`));
+    section.title = `公開來源 ${source.scope} · 截止 #${source.cutoff}`;
   }
   for (const opponent of position?.opponents || []) {
     const projected = source?.opponents?.find(o => o.seat === opponent.seat);
@@ -35,8 +35,9 @@ export function publicEvidenceEl(decision) {
         && Number.isInteger(source.cutoff) && e.cutoff === source.cutoff
         && e.discard_event_id <= source.cutoff;
       if (isProven) {
-        proven.push(line(tileMark(tile), `：報聽後本人牌河證據（宣告 #${e.declaration_event_id} → 棄牌 #${
-          e.discard_event_id}；截止 #${e.cutoff}；${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`));
+        const proof = line(tileMark(tile), `：報聽後自己打過這張（${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`);
+        proof.title = `宣告 #${e.declaration_event_id} → 棄牌 #${e.discard_event_id}；截止 #${e.cutoff}`;
+        proven.push(proof);
       }
     }
     const name = document.createElement('strong');
@@ -365,7 +366,7 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
   const value = document.createElement('strong');
   value.textContent = session.qualityScore === null ? '—' : `${session.qualityScore}%`;
   const label = document.createElement('span');
-  label.textContent = '品質分數 · 可分辨排名的決策';
+  label.textContent = '品質分數：分得出高下的決策中，模型領先或正確的比例';
   score.append(value, label);
   const minis = document.createElement('div');
   minis.className = 'quality-minis';
@@ -618,6 +619,7 @@ export function reviewRailEl({
   seed = null,
   metadata = null,
   playsHands = true,
+  graded = true, // false for 胡／過, which gets no review
 } = {}) {
   const rail = document.createElement('aside');
   rail.className = `review-rail${grade ? ' graded' : ''}`;
@@ -669,7 +671,7 @@ export function reviewRailEl({
       }));
     }
     if (numbers.length) folds.append(railDetailsEl('詳細數字', ...numbers));
-  } else {
+  } else if (graded) {
     const empty = document.createElement('p');
     empty.className = 'review-empty';
     empty.textContent = '出牌後看講評。';
@@ -683,8 +685,12 @@ export function reviewRailEl({
     deal.textContent = `這副牌的編號：${seed}`;
     scope.push(deal);
   }
+  const flowers = document.createElement('div');
+  flowers.className = 'note';
+  flowers.textContent = '本桌無花牌。';
+  scope.push(flowers);
   folds.append(
-    railDetailsEl('這次練習的統計', qualitySummaryEl(session, metadata, { playsHands })),
+    railDetailsEl('近期練習統計', qualitySummaryEl(session, metadata, { playsHands })),
     railDetailsEl('分數是怎麼算的', ...scope),
   );
   rail.append(folds);

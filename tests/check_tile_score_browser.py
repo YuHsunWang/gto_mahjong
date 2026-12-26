@@ -23,7 +23,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from scripts.check_phone_layout import ROOT, wait_for_server
+from scripts.check_phone_layout import ROOT, start_trainer, wait_for_server
 from taimahjong.quiz import verdict_for_delta
 from taimahjong.scoring import DEFAULT_SCHEME, ScoringScheme
 
@@ -188,7 +188,7 @@ def run_quiz_case(browser, url, seed, pick, scheme, shots):
         chosen = (ranked[0] if pick == "leader" else ranked[-1])["discard"]
         grade = _post(page, f"{url}/api/quiz/grade", {**body, "tile": chosen})["grade"]
 
-        page.add_init_script(f"localStorage.setItem('mj-onetap', '1'); localStorage.setItem('mj-scheme', '{scheme}');")
+        page.add_init_script(f"localStorage.setItem('mj-scheme', '{scheme}');")
         page.route("**/api/quiz/new", lambda route: route.continue_(post_data=json.dumps(body)))
         page.goto(f"{url}/#/quiz")
         tile = page.locator(f'.seat--bottom .handrow button.tile[data-tile="{chosen}"]').first
@@ -198,7 +198,7 @@ def run_quiz_case(browser, url, seed, pick, scheme, shots):
         # Another tab changes the saved scheme: this question keeps its own.
         other = next(key for key in SCHEMES if key != scheme)
         page.evaluate("(key) => localStorage.setItem('mj-scheme', key)", other)
-        tile.click()
+        tile.dblclick()
         page.locator(".seat--bottom .tile-score").first.wait_for(timeout=180000)
         assert_badges(page, grade, chosen, SCHEMES[scheme], shots, f"quiz-seed{seed}-{pick}-{scheme}")
         assert not errors, errors
@@ -214,15 +214,13 @@ def run_trainer_case(browser, url, shots):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.add_init_script("localStorage.setItem('mj-onetap', '1'); localStorage.setItem('mj-scheme', '3-1');")
-        page.goto(f"{url}/#/trainer")
-        page.locator("#tr-seed").fill("1")
-        page.get_by_role("button", name="開始新局").click()
+        page.add_init_script("localStorage.setItem('mj-scheme', '3-1');")
+        start_trainer(page, url)
         tile = page.locator(".seat--bottom .handrow button.tile").first
         tile.wait_for(timeout=180000)
         chosen = int(tile.get_attribute("data-tile"))
         with page.expect_response(lambda response: response.url.endswith("/act"), timeout=180000) as act:
-            tile.click()
+            tile.dblclick()
         feedback = act.value.json()["feedback"]
         assert feedback["kind"] == "discard" and feedback["chosen_tile"] == chosen, feedback
         page.locator(".seat--bottom .tile-score").first.wait_for(timeout=180000)

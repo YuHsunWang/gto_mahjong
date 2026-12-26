@@ -108,14 +108,14 @@ export function attackDefenseScreen(root) {
     rail.setAttribute('aria-live', 'polite');
     const stats = summary(MODE, STATS_SCHEME);
     const score = stats.qualityScore === null ? '' : `，正確率 ${stats.qualityScore}%`;
-    const statistics = railDetailsEl('這次練習的統計', textEl('p', `已答 ${stats.decisions} 次選牌${score}。`));
+    const statistics = railDetailsEl('近期練習統計', textEl('p', `已答 ${stats.decisions} 次選牌${score}。`));
     if (!result) {
       rail.append(
         textEl('h2', '攻守各選一張'),
-        textEl('p', '先選攻擊牌，再選防守牌，可以是同一張。'),
+        textEl('p', '兩次可以選同一張。'),
         railDetailsEl('怎樣算對',
           textEl('p', '攻擊：先比向聽數，再比進張數。'),
-          textEl('p', '防守：選這手風險最低的牌。同分都算對。')),
+          textEl('p', '防守：選模型估計風險最低的牌。同分都算對。')),
         statistics,
       );
       return rail;
@@ -167,16 +167,6 @@ export function attackDefenseScreen(root) {
       handOptions: { onDiscard: choosing ? pick : null },
     });
     felt.classList.add('attack-defense-table');
-    // This drill always uses one click per choice, independent of discard
-    // confirmation settings. Capture before the shared hand's discard handler.
-    if (choosing) {
-      felt.addEventListener('click', (event) => {
-        const tile = event.target.closest('.handrow button.tile');
-        if (!tile) return;
-        event.stopImmediatePropagation();
-        pick(Number(tile.dataset.tile));
-      }, true);
-    }
     // Preserve the existing colored river marks and name them accessibly.
     felt.querySelectorAll('.river .tile').forEach((tile) => {
       const origin = tile.classList.contains('tsumogiri') ? '摸切' : '手切';
@@ -184,8 +174,8 @@ export function attackDefenseScreen(root) {
       tile.title += ` ${origin}`;
     });
     board.append(felt);
-    const prompt = phase === 'attack' ? '① 點一張攻擊牌'
-      : phase === 'defense' ? ['攻擊牌已選 ', tileMark(attackTile), '；② 點一張防守牌']
+    const prompt = phase === 'attack' ? '① 選攻擊牌，再點一次確認'
+      : phase === 'defense' ? ['攻擊牌已選 ', tileMark(attackTile), '；② 選防守牌，再點一次確認']
         : phase === 'grading' ? '評分中…' : null;
     if (prompt) {
       const hint = textEl('p', prompt, 'hand-hint');

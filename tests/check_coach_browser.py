@@ -10,7 +10,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-from scripts.check_phone_layout import ROOT, wait_for_server
+from scripts.check_phone_layout import ROOT, start_trainer, wait_for_server
 
 SHOTS = ROOT / ".shots"
 COACHES = ("yellow-tit", "long-tailed-tit")
@@ -85,19 +85,19 @@ SCORES = """() => {
 
 
 def exercise(page, url, mode):
-    page.goto(f"{url}/#/{mode}")
     if mode == "trainer":
-        page.locator("#tr-seed").fill("1")
-        page.get_by_role("button", name="開始新局").click()
+        start_trainer(page, url)
+    else:
+        page.goto(f"{url}/#/{mode}")
     tiles = page.locator(".seat--bottom .handrow button.tile")
     tiles.first.wait_for(timeout=180000)
     # She stays out of the way until the tile is down.
     assert page.locator(".coach-portrait").count() == 0, f"{mode}: coach shown before the answer"
-    tiles.first.click()
+    tiles.first.dblclick()
     if mode == "attack-defense":
-        page.get_by_text("② 點一張防守牌", exact=False).wait_for()
+        page.get_by_text("② 選防守牌", exact=False).wait_for()
         assert page.locator(".coach-portrait").count() == 0
-        tiles.last.click()
+        tiles.last.dblclick()
         page.get_by_role("heading", name="作答結果").wait_for()
     else:
         page.locator(".current-decision .verdict").wait_for(timeout=180000)
@@ -126,7 +126,7 @@ def check_mode(browser, url, mode):
     for coach in COACHES:
         context = browser.new_context(viewport={"width": 1280, "height": 900})
         context.add_init_script(
-            "Math.random = () => 0; localStorage.setItem('mj-onetap', '1');"
+            "Math.random = () => 0;"
             f"localStorage.setItem('mj-coach', '{coach}');")
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))

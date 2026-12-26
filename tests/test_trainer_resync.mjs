@@ -57,7 +57,7 @@ globalThis.document = {
   querySelectorAll: () => [], activeElement: null,
 };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-globalThis.window = { scrollTo() {}, location: { hash: '#/trainer' } };
+globalThis.window = { scrollTo() {}, addEventListener() {}, location: { hash: '#/trainer' } };
 globalThis.localStorage = storage();
 globalThis.sessionStorage = storage();
 const { trainerScreen } = await import('../server/static/js/trainer.js');
@@ -91,10 +91,9 @@ function expectFrame(root, cutoff, tile) {
   assert.ok(evidence, 'expected the public-evidence rail');
   assert.equal(board.querySelector('.center-stats').querySelector('strong').textContent, String(cutoff), 'board snapshot');
   assert.equal(board.querySelector('.river--right').children[0].getAttribute('aria-label'), `第1張棄牌，${tile === 0 ? '一萬' : '四萬'}`);
-  assert.match(evidence.textContent, new RegExp(`公開來源 resync-hand · 截止 #${cutoff}(?!\\d)`), 'rail must use the board decision, not stale frozen state');
-  assert.match(evidence.textContent, new RegExp(`棄牌 #${cutoff}；截止 #${cutoff}`));
-  assert.match(evidence.textContent, new RegExp(`${tile === 0 ? '一萬' : '四萬'}：報聽後本人牌河證據`), 'rail candidates must come from the same hand');
-  assert.doesNotMatch(evidence.textContent, new RegExp(`棄牌 #${cutoff === 7 ? 11 : 7}；`));
+  assert.match(evidence.title, new RegExp(`公開來源 resync-hand · 截止 #${cutoff}(?!\\d)`), 'rail must use the board decision, not stale frozen state');
+  assert.match(evidence.textContent, new RegExp(`${tile === 0 ? '一萬' : '四萬'}：報聽後自己打過這張`), 'rail candidates must come from the same hand');
+  assert.doesNotMatch(evidence.textContent, /#\d/, 'event numbers stay out of the visible text');
 }
 function setup(responses) {
   globalThis.localStorage = storage();

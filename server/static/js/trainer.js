@@ -2,13 +2,14 @@
 // persistent scorecard. Sessions live server-side; the session id is kept in
 // sessionStorage so a page reload resumes the same hand.
 
-import { post, get, showError, randomSeed } from './api.js';
+import { post, get, showError } from './api.js';
 import { portraitEl } from './coach.js';
+import { clearNextSeed, nextDeal } from './deal.js';
 import { joined, tileEl, tileMark } from './tiles.js';
-import { feltEl, handEl, computingEl, discardHint, seatRole } from './table.js';
+import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js';
 import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
-import { schemeToggle, schemeParams } from './scheme.js';
+import { schemeParams } from './scheme.js';
 
 const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
@@ -59,11 +60,15 @@ function outcomeTitle(decision) {
 
 export function trainerScreen(root) {
   let state = null; // last server session payload
-  let phase = 'boot'; // boot | setup | awaiting | acting | feedback | review
+  let phase = 'boot'; // boot | failed | awaiting | acting | feedback | review
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
   let history = []; // this hand's graded decisions: { decision, feedback }
   let reviewIndex = null;
+  let retry = null; // what 再試一次 repeats after a failed start or resume
+  // A reply that lands after leaving must not draw over the next screen.
+  let left = false;
+  window.addEventListener('hashchange', () => { left = true; }, { once: true });
 
   // Kept beside the session id so a reload on the result screen keeps the review.
   function saveHistory() {
@@ -93,10 +98,15 @@ export function trainerScreen(root) {
     const heading = document.createElement('h1');
     heading.textContent = '整場實戰';
     bar.append(back, heading);
-    if (phase === 'setup') bar.append(schemeToggle(() => {}));
     return bar;
   }
 
+  async function openTable() {
+    const { seed, humanSeat } = nextDeal();
+    if (await start(seed, humanSeat, 0)) clearNextSeed();
+  }
+
+  // Returns whether this screen now shows the new hand.
   async function start(seed, humanSeat, dealerStreak) {
     phase = 'boot';
     render();
@@ -104,6 +114,7 @@ export function trainerScreen(root) {
       state = await post('/api/trainer/new', {
         seed, human_seat: humanSeat, dealer_streak: dealerStreak, ...schemeParams(),
       });
+      if (left) return false;
       sessionStorage.setItem(SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
@@ -111,10 +122,13 @@ export function trainerScreen(root) {
       feedback = null;
       phase = 'awaiting';
     } catch (error) {
+      if (left) return false;
       showError(error);
-      phase = 'setup';
+      phase = 'failed';
+      retry = () => start(seed, humanSeat, dealerStreak);
     }
     render();
+    return phase === 'awaiting';
   }
 
   // The hand's own loss goes in with its result, so an abandoned hand never
@@ -127,8 +141,7 @@ export function trainerScreen(root) {
   async function resume() {
     const sessionId = sessionStorage.getItem(SESSION_KEY);
     if (!sessionId) {
-      phase = 'setup';
-      render();
+      await openTable();
       return;
     }
     try {
@@ -141,9 +154,16 @@ export function trainerScreen(root) {
       frozen = null;
       feedback = null;
       phase = 'awaiting';
-    } catch {
-      sessionStorage.removeItem(SESSION_KEY);
-      phase = 'setup';
+    } catch (error) {
+      if (left) return;
+      if (error.status === 404) { // the server no longer has this hand
+        sessionStorage.removeItem(SESSION_KEY);
+        await openTable();
+        return;
+      }
+      showError(error);
+      phase = 'failed';
+      retry = resume;
     }
     render();
   }
@@ -401,82 +421,21 @@ export function trainerScreen(root) {
       answers,
       seed: state.seed,
       metadata: state,
+      graded: (frozen || state.decision).type !== 'win',
     });
     rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
     shell.append(board, rail);
     return shell;
   }
 
-  function setupScreen() {
-    const wrap = document.createElement('section');
-    wrap.className = 'deal';
-    const title = document.createElement('h2');
-    title.textContent = '這一局誰做莊？';
-
-    // Seats in play order from you (counter-clockwise): you, 下家, 對家, 上家.
-    // When seat d deals, you sit (4 - d) % 4 after the dealer, which is the
-    // human_seat value the old select sent (0 莊家, 1 莊的下家, 2 對家, 3 上家).
-    let dealer = 0;
-    const grid = document.createElement('div');
-    grid.className = 'seat-grid';
-    grid.setAttribute('role', 'group');
-    grid.setAttribute('aria-label', '誰做莊');
-    const seats = ['你', '下家', '對家', '上家'].map((name, index) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `seat-pick seat-pick--${index}`;
-      button.dataset.seat = String(index);
-      button.setAttribute('aria-label', `${name}做莊`);
-      const wind = document.createElement('span');
-      wind.className = 'seat-pick-wind';
-      const label = document.createElement('span');
-      label.textContent = name;
-      const chip = document.createElement('span');
-      chip.className = 'seat-pick-chip';
-      chip.setAttribute('aria-hidden', 'true');
-      chip.textContent = '莊';
-      button.append(wind, label, chip);
-      button.addEventListener('click', () => { dealer = index; paintSeats(); });
-      return button;
-    });
-    function paintSeats() {
-      seats.forEach((button, index) => {
-        button.setAttribute('aria-pressed', String(index === dealer));
-        button.querySelector('.seat-pick-wind').textContent = '東南西北'[(index - dealer + 4) % 4];
-      });
-    }
-    paintSeats();
-
-    const centre = document.createElement('div');
-    centre.className = 'seat-centre';
-    const seedLabel = document.createElement('label');
-    seedLabel.htmlFor = 'tr-seed';
-    seedLabel.textContent = '這副牌的編號';
-    const seedInput = document.createElement('input');
-    seedInput.type = 'number';
-    seedInput.id = 'tr-seed';
-    seedInput.value = String(randomSeed());
-    const shuffle = document.createElement('button');
-    shuffle.type = 'button';
-    shuffle.className = 'pill-btn';
-    shuffle.textContent = '換一副';
-    shuffle.addEventListener('click', () => { seedInput.value = String(randomSeed()); });
-    centre.append(seedLabel, seedInput, shuffle);
-    grid.append(seats[2], seats[3], centre, seats[1], seats[0]);
-
-    const startButton = document.createElement('button');
-    startButton.className = 'btn primary slab';
-    startButton.textContent = '開始新局';
-    startButton.addEventListener('click', () => {
-      const typed = seedInput.value.trim();
-      start(typed === '' ? randomSeed() : Number(typed), (4 - dealer) % 4, 0);
-    });
-
-    const note = document.createElement('div');
-    note.className = 'note';
-    note.textContent = '每一手都會馬上講評。這張桌子沒有花牌。';
-
-    wrap.append(title, grid, startButton, note);
+  function failedScreen() {
+    const wrap = document.createElement('div');
+    wrap.className = 'controls';
+    const button = document.createElement('button');
+    button.className = 'btn primary';
+    button.textContent = '再試一次';
+    button.addEventListener('click', () => retry());
+    wrap.append('牌局沒有載入成功。', button);
     return wrap;
   }
 
@@ -634,7 +593,7 @@ export function trainerScreen(root) {
     if (decision.type === 'discard') {
       const hint = document.createElement('div');
       hint.className = 'hand-hint';
-      hint.textContent = discardHint();
+      hint.textContent = DISCARD_HINT;
       board.append(feltEl(decision.position, {
         handOptions: {
           onDiscard: (tile) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…']),
@@ -715,13 +674,14 @@ export function trainerScreen(root) {
   }
 
   function render(computingText) {
+    if (left) return;
     root.replaceChildren(header());
     if (phase === 'boot') {
       root.append(computingEl('載入中…'));
       return;
     }
-    if (phase === 'setup') {
-      root.append(setupScreen());
+    if (phase === 'failed') {
+      root.append(failedScreen());
       return;
     }
     if (phase === 'acting') {

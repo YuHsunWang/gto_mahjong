@@ -363,15 +363,15 @@ API success.
 # GET /api/trainer/<session>: 200 (including resume)
 ```
 
-Browser route: `http://127.0.0.1:8766/#/trainer`. Set seed **2419**, choose
-**上家做莊** (actual human seat 1), then **開始新局**. At human step 0 the cutoff
+Browser route: `http://127.0.0.1:8766/`. In 設定 set 指定牌局編號 to **2419** and
+整場誰先做莊 to **上家** (actual human seat 1), then press **開桌**. At human step 0 the cutoff
 is **1**, seat 0 has declared at event **1**, and all held candidates are
 **無法判定**. Double-click **六萬** (normal two-click confirmation), press
 **下一手**, choose **過（不鳴）**, then **下一手**. At human step **2**, cutoff
 **7**, held **四萬** (tile 3) has seat **0** proof: declaration **1**, retained
 own discard **7**, origin **tsumogiri**, discard number **2**. Held **八萬**
 (tile 7, the declaration tile) remains indeterminate, as do other opponents.
-The UI renders **宣告 #1 → 棄牌 #7；截止 #7**. A real page reload using the same
+The row's tooltip reads **宣告 #1 → 棄牌 #7；截止 #7**. A real page reload using the same
 session restored that proof. Successful checks reported zero browser errors.
 
 Smoke artifacts are external scratch files, not staged fixture replacements:
