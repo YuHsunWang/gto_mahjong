@@ -144,6 +144,27 @@ decision. It replaces the parts of sections 1 to 3 below that it names.
 
 Pictures: `docs/ui-baseline/after/lobby-round-15/`.
 
+### Round 16 (2026-12-27): younger coaches in kimono, and they move
+
+The owner found the round 13 faces and clothes too old. Both coaches are redrawn as
+women of about 20 in kimono and hakama: 黃山雀 in cream with golden-shower sprays,
+長尾山雀 in pink with plum branches. The owner chose the outfit, the face and the
+medium strength of motion from previews. No existing character was copied.
+
+- **The lobby figure is a stack of painted layers**, not a video. Hair, sleeves, sash
+  and braid each sway about their own root, the head turns slightly, she breathes and
+  blinks. `poseEl` in `js/coach.js` stacks them; `style.css` owns the motion.
+- She appears once every layer has loaded, never in pieces. With reduced motion she
+  stands still with her eyes open.
+- `scripts/export_coach.py` turns the full-size paintings into the served files, crops
+  each layer to its paint and writes `js/coach-layers.js`. The paintings themselves
+  stay outside the repository.
+- The figures share one eye level and one sash level in the lobby. The drop shadow
+  is gone, because it would be recomputed on every frame.
+- A coach's set, layers included, stays under the 900,000 bytes of round 12.
+
+Pictures: `docs/ui-baseline/after/coach-round-16/`.
+
 ## Screens
 
 ### 1. 大廳 (home, `main.js`)
@@ -369,7 +390,7 @@ stay as they were.
   Reduced-motion settings turn each of them off.
 - **Artwork.** `server/static/assets/anime/` holds original paintings made for this
   project with an image model: `veranda.webp`, `cassia.webp`, and per coach a lobby
-  pose and six expressions. No game's artwork was copied. One coach's set must stay
+  pose (layered since round 16) and six expressions. No game's artwork was copied. One coach's set must stay
   under 900,000 bytes.
 
 ### Round 13 (2026-12-26): livelier coaches

@@ -1,4 +1,4 @@
-import { COACHES, clauses, coachLineEl, currentCoach, portraitEl, setCoach } from './coach.js';
+import { COACHES, clauses, coachLineEl, currentCoach, portraitEl, poseEl, setCoach } from './coach.js';
 import { tileEl } from './tiles.js';
 
 // One scene per mode, in lobby order: a drawn prop, real tiles, or both.
@@ -86,7 +86,7 @@ export function teacherEl() {
   const aside = document.createElement('aside');
   aside.className = 'teacher';
   const line = coachLineEl('greeting');
-  let pose = portraitEl('coach');
+  let pose = poseEl();
   aside.append(pose, line);
 
   const picker = document.createElement('fieldset');
@@ -105,7 +105,7 @@ export function teacherEl() {
     radio.addEventListener('change', () => {
       setCoach(coach.id);
       line.replaceChildren(...clauses(coach.lines.greeting));
-      const next = portraitEl('coach', coach);
+      const next = poseEl(coach);
       pose.replaceWith(next);
       pose = next;
     });
