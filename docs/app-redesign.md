@@ -349,3 +349,14 @@ stay as they were.
   project with an image model: `veranda.webp`, `cassia.webp`, and per coach a lobby
   pose and six expressions. No game's artwork was copied. One coach's set must stay
   under 900,000 bytes.
+
+### Round 13 (2026-12-26): livelier coaches
+
+The owner asked for the same two women with the clarity and acting of VTuber
+illustration in general. No existing performer or character was a reference.
+Expressions now act with the whole face and a hand, so they differ at 96px, and each
+coach has one signature piece: a brass three-feather clasp, a black feather clip.
+The owner found the long-tailed tit's double-roll collar strange; it is now a fitted
+turtleneck. The lobby column crops the sides of the 1:2 pose, so above the waist
+everything stays between 14% and 86% of its width. Before and after:
+`docs/ui-baseline/after/coach-round-13/`.
