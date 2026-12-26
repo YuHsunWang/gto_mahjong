@@ -151,10 +151,10 @@ def test_value_weighting_degenerates_to_ukeire_for_none_and_constant_tai():
 
 
 def test_value_weighting_prefers_narrow_high_tai_wait_as_ratio_increases():
-    current = parse_tiles("33345777m333667778s")
+    current = parse_tiles("444m334678999p45666s")
     remaining = (
-        2, 4, 0, 2, 1, 3, 1, 2, 4, 4, 1, 1, 0, 3, 3, 2, 4,
-        2, 2, 0, 1, 4, 3, 0, 0, 3, 2, 4, 2, 1, 2, 3, 2, 1,
+        2, 1, 2, 1, 2, 1, 2, 1, 1, 3, 2, 1, 3, 2, 1, 0, 0,
+        1, 2, 2, 2, 2, 1, 0, 2, 4, 3, 4, 1, 1, 4, 4, 2, 3,
     )
 
     def accepted_values(discard):
@@ -172,25 +172,25 @@ def test_value_weighting_prefers_narrow_high_tai_wait_as_ratio_increases():
                 values.append((copies, result))
         return values
 
-    wide = accepted_values(24)  # discard 7s: six copies, all worth 2 tai
-    narrow = accepted_values(25)  # discard 8s: three copies worth 7 tai
+    wide = accepted_values(11)  # discard 3p: four copies, all worth 3 tai
+    narrow = accepted_values(12)  # discard 4p: three copies worth 5 tai
     assert (
         sum(copies for copies, _ in wide),
         {result.total_tai for _, result in wide},
-    ) == (6, {2})
+    ) == (4, {3})
     assert (
         sum(copies for copies, _ in narrow),
         {result.total_tai for _, result in narrow},
-    ) == (3, {7})
-    assert sum(copies * result.value_in(SCHEME_3_1) for copies, result in wide) == 30
-    assert sum(copies * result.value_in(SCHEME_3_1) for copies, result in narrow) == 30
-    assert sum(copies * result.value_in(SCHEME_5_2) for copies, result in wide) == 54
-    assert sum(copies * result.value_in(SCHEME_5_2) for copies, result in narrow) == 57
+    ) == (3, {5})
+    assert sum(copies * result.value_in(SCHEME_3_1) for copies, result in wide) == 24
+    assert sum(copies * result.value_in(SCHEME_3_1) for copies, result in narrow) == 24
+    assert sum(copies * result.value_in(SCHEME_5_2) for copies, result in wide) == 44
+    assert sum(copies * result.value_in(SCHEME_5_2) for copies, result in narrow) == 45
 
     _greedy_discard.cache_clear()
-    assert _greedy_discard(current, remaining, 0) == (24, 0)
-    assert _greedy_discard(current, remaining, 0, SCHEME_3_1) == (24, 0)
-    assert _greedy_discard(current, remaining, 0, SCHEME_5_2) == (25, 0)
+    assert _greedy_discard(current, remaining, 0) == (11, 0)
+    assert _greedy_discard(current, remaining, 0, SCHEME_3_1) == (11, 0)
+    assert _greedy_discard(current, remaining, 0, SCHEME_5_2) == (12, 0)
 
 
 def test_declared_melds_remain_unweighted_without_their_tiles():

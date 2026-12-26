@@ -220,15 +220,18 @@ efficiency and danger into one score — you weigh them yourself.
 Give it a winning hand and it scores it, item by item.
 
 The project defaults to the following tai and house-rule choices: dealer 1,
-連N拉N is 2N, 門清/自摸/獨聽 1, 平胡/全求人/三暗刻 2, 碰碰胡/混一色/小三元 4, 四暗刻 5,
+連N拉N is 2N, 門清/自摸/獨聽/全求人 1, 平胡/三暗刻 2, 碰碰胡/混一色/小三元 4, 四暗刻 5,
 清一色/大三元/小四喜/五暗刻 8, 字一色/大四喜 16, 圈風/門風/三元牌刻 1. One 底 equals
 3 tai. 天胡/地胡 are 16/8 tai. It enumerates every way to read the hand and takes the
 highest-scoring one.
 
+平胡 needs a win on a discard; a self-drawn hand does not score it. 全求人 always has a
+single wait as well, so it comes to 2 tai.
+
 海底撈月 (tsumo on the last live tile) and 河底撈魚 (ron on the discard immediately
-after that draw) each add 1 tai and are always enabled. 門清自摸 defaults to 2 tai
-(門清 1 + 自摸 1); enabling `RulesConfig.menqing_self_draw_three` makes it 3 total.
-The score tool accepts CLI `--last-tile` and `--menqing-self-draw-three`, or
+after that draw) each add 1 tai and are always enabled. 門清自摸 defaults to 3 tai
+(門清 1, 自摸 1 and 1 for having both); turning `RulesConfig.menqing_self_draw_three`
+off makes it 2. The score tool accepts CLI `--last-tile` and `--no-menqing-self-draw-three`, or
 `last_tile` and `menqing_self_draw_three` in `/api/score`. Live tiles exclude the
 14-tile dead wall. A 槓上開花 also scores 海底撈月 only when the kong is declared
 with one live tile left and its backfill uses up that last tile; a self-drawn kong
@@ -247,6 +250,9 @@ A few documented house-rule calls:
 - **全求人** uses the mainstream Taiwanese reading: a 大明槓 counts as a set completed
   from others' tiles and qualifies, but any 暗槓 disqualifies it. **Change this if your
   table rules differently.**
+- **天胡/地胡** need a win on one's own first draw, before any chi, pon or kong by
+  anyone: 天胡 for the dealer, 地胡 for the others. Full hands and self-play score them;
+  EV simulations leave them out because they are so rare.
 - The **連莊** premium applies to every payment leg between the dealer and the winner;
   even at streak 0, the leg paid to the dealer is one unit dearer than a peer's.
 - If multiple players can ron one discard, the default awards the nearest downstream

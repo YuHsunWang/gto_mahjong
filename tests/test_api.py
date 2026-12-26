@@ -549,7 +549,7 @@ def test_score_endpoint_matches_engine(client):
 def test_score_known_four_tai_hand_uses_requested_preset(client, scheme, expected):
     response = client.post("/api/score", json={
         "hand": "22z",
-        "melds": "123m;456p;789s;111z;555z",
+        "melds": "123m;456p;789s;555z;666z",
         "win_tile": "2z",
         "scheme": scheme,
     })
@@ -632,8 +632,8 @@ def test_static_spa_is_served_at_root(client):
 @pytest.mark.parametrize('self_draw, name', [(True, '海底撈月'), (False, '河底撈魚')])
 def test_score_endpoint_last_tile_and_menqing_option(client, self_draw, name):
     payload = {'hand': '111m456789p234s55789s', 'win_tile': '2s', 'self_draw': self_draw}
-    ordinary = client.post('/api/score', json=payload).json()
-    response = client.post('/api/score', json={**payload, 'last_tile': True, 'menqing_self_draw_three': True})
+    ordinary = client.post('/api/score', json={**payload, 'menqing_self_draw_three': False}).json()
+    response = client.post('/api/score', json={**payload, 'last_tile': True})
     assert response.status_code == 200
     last = response.json()
     assert any(name in item['name'] and item['tai'] == 1 for item in last['items'])

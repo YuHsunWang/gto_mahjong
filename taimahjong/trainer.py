@@ -45,6 +45,7 @@ from .selfplay import (
     _declare_kong,
     _declared,
     _decision_snapshot,
+    _is_first_draw,
     _legal_call_options,
     _policy_call_options,
     _robbing_winners,
@@ -374,7 +375,8 @@ def _outcome(outcome: str, winner: int | None, discarder: int | None,
              winning_tile: int | None = None,
              scheme: ScoringScheme = DEFAULT_SCHEME,
              kong_bloom: bool = False,
-             wall_remaining: int | None = None) -> TrainerOutcome:
+             wall_remaining: int | None = None,
+             first_draw: bool = False) -> TrainerOutcome:
     score = None
     if winning_player is not None:
         assert winner is not None and winning_hand is not None and winning_tile is not None
@@ -393,6 +395,8 @@ def _outcome(outcome: str, winner: int | None, discarder: int | None,
                 kong_bloom=kong_bloom,
                 robbed_kong=robbed_kong,
                 last_tile=wall_remaining == 0 and not robbed_kong,
+                heavenly=first_draw and winner == DEALER_SEAT,
+                earthly=first_draw and winner != DEALER_SEAT,
                 rules=rules,
             ),
             tuple(winning_player.kongs),
@@ -1071,16 +1075,17 @@ def play_trainer(
             player.hand[drawn_tile] += 1
             if _cached_shanten(tuple(player.hand), _declared(player)) == -1:
                 winning_hand = tuple(player.hand)
+                first_draw = _is_first_draw(players, current)
                 deltas, _ = _settlement(
                     "tsumo", current, None, players, winning_hand, drawn_tile,
                     dealer_streak, scheme,
-                    wall_remaining=len(wall), rules=rules,
+                    wall_remaining=len(wall), rules=rules, first_draw=first_draw,
                 )
                 yield _outcome(
                     "tsumo", current, None, human_seat, deltas, actions,
                     dealer_streak, rules=rules, winning_player=player,
                     winning_hand=winning_hand, winning_tile=drawn_tile, scheme=scheme,
-                    wall_remaining=len(wall),
+                    wall_remaining=len(wall), first_draw=first_draw,
                     migi_declared=players[human_seat].declared,
                 )
                 return

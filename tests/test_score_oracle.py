@@ -250,7 +250,8 @@ def test_finished_trainer_hands(cases, seed):
         expected = oracle.tai(
             item.winner_hand, melds, kongs, item.winning_tile, tsumo=item.outcome == "tsumo", dealer=item.winner == 0,
             streak=streak if item.winner == 0 else 0, declared="宣告聽牌" in names, seat_wind=27 + item.winner, round_wind=27,
-            last="海底" in names or "河底" in names, bloom="槓上開花" in names, robbed="搶槓" in names)
+            last="海底" in names or "河底" in names, bloom="槓上開花" in names, robbed="搶槓" in names,
+            heavenly="天胡" in names, earthly="地胡" in names)
         scheme = config.scheme
         assert item.score.total_tai == expected, (number, names)
         assert item.winner_value == scheme.value(expected)
