@@ -1,4 +1,4 @@
-"""Check that phone hands, seat chips and opponent backs fit the table."""
+"""Check that phone hands, the centre card, the next step and opponent backs fit the table."""
 
 import argparse
 import subprocess
@@ -50,27 +50,21 @@ def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
             const box = tile.getBoundingClientRect();
             return box.left < 0 || box.right > width || box.top < 0 || box.bottom > innerHeight;
           });
-          const chips = [...document.querySelectorAll('.felt .seat-identity')];
-          const overflowingChips = chips.filter(chip => chip.scrollWidth > chip.clientWidth);
-          const sideChips = [...document.querySelectorAll(
-            '.seat--left .seat-identity, .seat--right .seat-identity')];
-          // .seat-details is hidden on phones until pressed; check_opp_info_press_browser.py covers it.
-          const sideChildren = sideChips.flatMap(chip => [...chip.children])
-            .filter(child => !child.classList.contains('seat-details'));
-          const hiddenSideChildren = sideChildren.filter(child => {
-            const box = child.getBoundingClientRect();
-            const style = getComputedStyle(child);
-            return box.width <= 0 || box.height <= 0 || style.display === 'none'
-              || style.visibility === 'hidden' || style.visibility === 'collapse'
-              || !child.checkVisibility({checkOpacity: true, checkVisibilityCSS: true});
+          // The centre card names all four seats; nothing on it may be cut off.
+          const card = document.querySelector('.center-box').getBoundingClientRect();
+          const winds = document.querySelectorAll('.center-box .seat-wind');
+          const clippedLabels = [...document.querySelectorAll('.seat-wind > *, .center-stats > *')].filter(label => {
+            const box = label.getBoundingClientRect();
+            return box.width <= 0 || box.height <= 0 || box.left < card.left || box.right > card.right
+              || box.top < card.top || box.bottom > card.bottom;
           });
-          const inside = (box, outer) => box.left >= outer.left && box.right <= outer.right
-            && box.top >= outer.top && box.bottom <= outer.bottom;
-          const clippedSideChildren = sideChildren.filter(child => {
-            const box = child.getBoundingClientRect();
-            const chip = child.parentElement.getBoundingClientRect();
-            const seat = child.closest('.seat-band').getBoundingClientRect();
-            return !inside(box, chip) || !inside(box, seat);
+          // What to do next shows without scrolling, and never on top of a tile.
+          const table = [...document.querySelectorAll('.felt .tile')].map(tile => tile.getBoundingClientRect());
+          const actions = [...document.querySelectorAll('.table-board > .hand-hint, .table-board button:not(.tile)')];
+          const badActions = actions.filter(action => {
+            const box = action.getBoundingClientRect();
+            return box.width <= 0 || box.top < 0 || box.bottom > innerHeight || box.right > width
+              || table.some(tile => box.left < tile.right && tile.left < box.right && box.top < tile.bottom && tile.top < box.bottom);
           });
           const felt = document.querySelector('.felt').getBoundingClientRect();
           const topRow = document.querySelector('.seat--top .concealed-hand');
@@ -82,10 +76,8 @@ def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
             && backs.every(back => insideFelt(back.getBoundingClientRect()));
           return {count: tiles.length, outside: outside.length,
             scrollWidth: document.documentElement.scrollWidth,
-            chips: chips.length, overflowingChips: overflowingChips.length,
-            sideChips: sideChips.length, sideChildren: sideChildren.length,
-            hiddenSideChildren: hiddenSideChildren.length,
-            clippedSideChildren: clippedSideChildren.length,
+            winds: winds.length, clippedLabels: clippedLabels.length,
+            actions: actions.length, badActions: badActions.length,
             topBacks: backs.length, topInside};
         }""")
         assert not page.locator('#rotate-prompt').is_visible()
@@ -98,22 +90,19 @@ def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
         if screenshot:
             page.screenshot(path=str(screenshot), full_page=True)
         passed = result["count"] > 0 and result["outside"] == 0 and result["scrollWidth"] <= width
+        passed = passed and result["winds"] == 4 and result["clippedLabels"] == 0
+        if width <= 844:
+            passed = passed and result["actions"] > 0 and result["badActions"] == 0
         if route == "trainer":
-            passed = (passed and result["chips"] == 4
-                      and result["overflowingChips"] == 0
-                      and result["sideChips"] == 2 and result["sideChildren"] > 0
-                      and result["hiddenSideChildren"] == 0
-                      and result["clippedSideChildren"] == 0
-                      and result["topBacks"] == 16 and result["topInside"])
+            passed = passed and result["topBacks"] == 16 and result["topInside"]
         passed = passed and not errors
         status = "PASS" if passed else "FAIL"
         print(f"{theme} {width}x{height} #/{route}: {status} "
               f"tiles={result['count']} outside={result['outside']} "
               f"scrollWidth={result['scrollWidth']}"
-              + (f" chips={result['chips']} overflowingChips={result['overflowingChips']} "
-                 f"sideChildren={result['sideChildren']} hiddenSideChildren={result['hiddenSideChildren']} clippedSideChildren={result['clippedSideChildren']} "
-                 f"topBacks={result['topBacks']} topInside={result['topInside']}"
-                 if route == "trainer" else ""), flush=True)
+              f" winds={result['winds']} clippedLabels={result['clippedLabels']} "
+              f"actions={result['actions']} badActions={result['badActions']} "
+              f"topBacks={result['topBacks']} topInside={result['topInside']}", flush=True)
         return passed
     finally:
         context.close()

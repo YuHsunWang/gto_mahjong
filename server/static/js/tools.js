@@ -57,11 +57,14 @@ function screenHeader(root, title) {
   const heading = document.createElement('h1');
   heading.textContent = title;
   bar.append(back, heading);
-  root.append(bar);
+  const sheet = document.createElement('section');
+  sheet.className = 'sheet';
+  root.append(bar, sheet);
+  return sheet;
 }
 
 export function analyzeScreen(root) {
-  screenHeader(root, '打牌分析');
+  const sheet = screenHeader(root, '打牌分析');
   const hand = textInput('123m123p123s11122233z');
   const river = textInput('');
   const melds = textInput('');
@@ -96,7 +99,7 @@ export function analyzeScreen(root) {
   run.textContent = '分析 EV';
   controls.append(run);
   const output = document.createElement('div');
-  root.append(form, controls, output);
+  sheet.append(form, controls, output);
 
   run.addEventListener('click', async () => {
     output.replaceChildren(computingEl('計算 EV 中…'));
@@ -141,7 +144,7 @@ export function analyzeScreen(root) {
 }
 
 export function scoreScreen(root) {
-  screenHeader(root, '算台');
+  const sheet = screenHeader(root, '算台');
   const hand = textInput('123m111555666777z22z');
   const winTile = textInput('2z');
   const melds = textInput('');
@@ -156,6 +159,7 @@ export function scoreScreen(root) {
   form.append(field('副露（以 ; 分隔，可留白）', melds, 'sc-melds'));
 
   const toggles = document.createElement('div');
+  toggles.className = 'check-row';
   const flags = {};
   [['self_draw', '自摸'], ['dealer', '莊家'], ['migi', '報聽（migi）'], ['heavenly', '天胡'], ['earthly', '地胡']].forEach(([key, label]) => {
     const wrap = document.createElement('label');
@@ -194,7 +198,7 @@ export function scoreScreen(root) {
   run.textContent = '計算台數';
   controls.append(run);
   const output = document.createElement('div');
-  root.append(form, controls, output);
+  sheet.append(form, controls, output);
 
   run.addEventListener('click', async () => {
     output.replaceChildren(computingEl('計算中…'));

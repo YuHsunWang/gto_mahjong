@@ -51,7 +51,7 @@ def test_rollout_last_live_tsumo_scores_one_extra_tai(menqing_three):
     assert ordinary.kind == last.kind == "self_tsumo"
     assert last.value_units == ordinary.value_units + 1
     assert last.deltas[1] == ordinary.deltas[1] + 3
-    assert last.value_units == default.value_units + int(menqing_three)
+    assert default.value_units == last.value_units + int(not menqing_three)
 
 
 @pytest.mark.parametrize("calibrated", [False, True])

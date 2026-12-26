@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import permutations
 from math import comb, floor
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Sequence
 
+from . import rollout_parallel
 from .analysis import _load_opponent_shanten
 from .calibration import Calibration
 from .config import DEFAULT_RULES, RulesConfig
@@ -1173,13 +1174,24 @@ def _sample_production_world(
     rng.shuffle(pool)
     # The unseen pool includes the retained dead wall; the horizon does not
     # determine whether a normal draw is the last live tile.
-    live_remaining = (
+    known_remaining = (
         context_template.wall_remaining
         if isinstance(context_template, WinValueContext)
-        and context_template.wall_remaining is not None
-        else max(0, len(pool) - FLOWERLESS_DEAD_WALL_TILES)
+        else None
     )
-    wall = tuple(pool[:min(4 * turns, live_remaining)])
+    live_remaining = (
+        max(0, len(pool) - FLOWERLESS_DEAD_WALL_TILES)
+        if known_remaining is None
+        else known_remaining
+    )
+    horizon = min(4 * turns, live_remaining)
+    if known_remaining is not None and turns == remaining_draws(
+        hand, wall_remaining=known_remaining,
+    ):
+        # ``turns`` floors away the partial last round, but opponents still
+        # draw those tiles.  A shorter explicit horizon stays as requested.
+        horizon = live_remaining
+    wall = tuple(pool[:horizon])
     return _TrialWorld(
         tuple(players),
         wall,
@@ -1556,6 +1568,7 @@ def evaluate_pass(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     rules: RulesConfig = DEFAULT_RULES,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+    next_seat: int | None = None,
 ) -> EVRankEntry:
     """Value declining a call: the same terminal path with no opening discard.
 
@@ -1564,6 +1577,10 @@ def evaluate_pass(
     comparison between them is meaningless.  This resolves the identical
     four-seat terminals from the undisturbed hand, so ``net_ev`` is directly
     comparable with any :func:`ev_rank` entry drawn under the same seed.
+
+    ``next_seat`` is the seat that draws once the call is declined, i.e. the
+    one after the discarder.  It defaults to the seat after the acting one,
+    which is right only when the acting seat itself discarded.
     """
     if sims < 1 or turns < 0:
         raise ValueError("sims must be positive and turns non-negative")
@@ -1576,16 +1593,18 @@ def evaluate_pass(
     views = tuple(opponents)
     base_seed = random.randrange(2**64) if seed is None else seed
     calibration_active = calibration is not None
-    worlds, acting, next_seat, streak, seat_to_opponent = _production_worlds(
+    worlds, acting, default_next, streak, seat_to_opponent = _production_worlds(
         hand, seen, views, turns, context_template,
         base_seed, sims, calibration, opponent_shanten=opponent_shanten,
     )
-    terminals = [
-        resolve_terminal_distribution(
+    first_seat = default_next if next_seat is None else next_seat
+
+    def resolve_one(world):
+        return resolve_terminal_distribution(
             world.players,
             world.wall,
             acting,
-            next_seat,
+            first_seat,
             None,
             _production_discard_policy,
             random.Random(world.terminal_seed),
@@ -1600,8 +1619,8 @@ def evaluate_pass(
             visible=seen,
             wall_remaining=world.wall_remaining,
         )
-        for world in worlds
-    ]
+
+    terminals = rollout_parallel.run_calls([partial(resolve_one, world) for world in worlds])
     strata = tuple(
         world.hidden_stratum
         for world in worlds
@@ -1611,6 +1630,75 @@ def evaluate_pass(
     return _rollout_entry(
         -1, tuple(terminals), acting, len(views), strata, seat_to_opponent,
     )
+
+
+def robbed_kong_risk(
+    hand: tuple[int, ...] | list[int],
+    tile: int,
+    opponents: tuple[OpponentView, ...] | list[OpponentView],
+    visible: tuple[int, ...] | list[int],
+    turns: int,
+    base_seed: int,
+    sims: int,
+    dealer_streak: int = 0,
+    context_template: WinContext | WinValueContext | None = None,
+    calibration: Calibration | None = None,
+    scheme: ScoringScheme = DEFAULT_SCHEME,
+    rules: RulesConfig = DEFAULT_RULES,
+    opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+) -> tuple[float, float]:
+    """Probability that an added kong is robbed, and its mean signed payment.
+
+    ``hand`` no longer holds ``tile`` and ``visible`` already counts it, while
+    ``context_template`` still carries the pon: a robbery resolves before the
+    kong exists.  Claims are priced exactly like those on a discard of
+    ``tile``.  The payment is unconditional, so a caller adds it to
+    ``(1 - probability)`` times the value of the kong that stands.
+    """
+    from .rollout import (
+        _calibrated_claim_probabilities,
+        _ron_claims,
+        _winner_distribution,
+    )
+    from .selfplay import _settlement
+
+    worlds, acting, _, _, _ = _production_worlds(
+        validate_counts(hand), validate_counts(visible), tuple(opponents), turns,
+        context_template, base_seed, sims, calibration,
+        opponent_shanten=opponent_shanten,
+    )
+    probability = payment = 0.0
+    for world in worlds:
+        players = list(world.players)
+        if calibration is None:
+            claims = dict(_ron_claims(players, acting, tile, rules))
+            branches = [(1.0, {
+                seat: (completed, tile) for seat, completed in claims.items()
+            })] if claims else []
+        else:
+            probabilities, estimates = _calibrated_claim_probabilities(
+                players, acting, tile, acting,
+                _calibrated_ron(calibration, acting, world.ron_value_hands),
+            )
+            branches = [
+                (share, {
+                    seat: (estimates[seat].winning_hand, estimates[seat].scoring_tile)
+                    for seat in winners
+                })
+                for winners, share in _winner_distribution(
+                    probabilities, acting, rules,
+                ).items()
+                if winners
+            ]
+        for share, winners in branches:
+            probability += share
+            for seat, (completed, scoring_tile) in winners.items():
+                deltas, _ = _settlement(
+                    "ron", seat, acting, players, completed, scoring_tile,
+                    dealer_streak, scheme, robbed_kong=True, rules=rules,
+                )
+                payment += share * deltas[acting]
+    return probability / len(worlds), payment / len(worlds)
 
 
 def ev_rank(
@@ -1781,6 +1869,80 @@ def ev_rank(
     # samples separate even when they share the same opening discard, and keep
     # each CRN base's terminals separate from the other's.
     terminal_cache: dict[tuple[str, str, int], list["TerminalMixture"]] = {}
+
+    def resolve_one(world, discard, acting_discard_policy):
+        calibrated_ron = (
+            _calibrated_ron(calibration, resolved_acting, world.ron_value_hands)
+            if calibration_active
+            else None
+        )
+        terminal_rng = (
+            _OrderedWallRandom(world.wall, world.wall_order)
+            if world.wall_order is not None
+            else random.Random(world.terminal_seed)
+        )
+        return resolve_terminal_distribution(
+            world.players,
+            world.wall,
+            resolved_acting,
+            resolved_next,
+            discard,
+            policy,
+            terminal_rng,
+            dealer_streak=resolved_streak,
+            scheme=scheme,
+            rules=rules,
+            calibrated_ron=calibrated_ron,
+            acting_discard_policy=acting_discard_policy,
+            visible=seen,
+            wall_remaining=world.wall_remaining,
+            opening_live_draw=(
+                isinstance(context_template, WinValueContext)
+                and context_template.opening_live_draw
+            ),
+        )
+
+    def prefetch(
+        analyses,
+        budget: int,
+        *,
+        policy_key: str = "push",
+        acting_discard_policy: ContinuationDiscardPolicy | None = None,
+        phase: str = "reported",
+        phase_worlds: list[_TrialWorld] | None = None,
+    ) -> None:
+        """Resolve the candidates' missing terminals as one (parallel) batch.
+
+        Each world's terminal depends only on that world and the discard, so
+        batching changes where they are computed, never their values.
+        """
+        base = worlds if phase_worlds is None else phase_worlds
+        pending = []
+        for analysis in analyses:
+            terminals = terminal_cache.setdefault(
+                (phase, policy_key, analysis.discard), [],
+            )
+            calls = [
+                partial(resolve_one, world, analysis.discard, acting_discard_policy)
+                for world in base[len(terminals):budget]
+            ]
+            pending.append((terminals, len(terminals), calls))
+        # World-major order: one world's candidates share its hidden hands, so
+        # a worker that resolves them together reuses its rollout caches.
+        order = sorted(
+            (start + offset, slot, offset)
+            for slot, (_, start, calls) in enumerate(pending)
+            for offset in range(len(calls))
+        )
+        results = rollout_parallel.run_calls(
+            [pending[slot][2][offset] for _, slot, offset in order]
+        )
+        resolved = [[None] * len(calls) for _, _, calls in pending]
+        for (_, slot, offset), result in zip(order, results):
+            resolved[slot][offset] = result
+        for (terminals, _, _), values in zip(pending, resolved):
+            terminals.extend(values)
+
     def evaluate(
         analysis,
         budget: int,
@@ -1791,40 +1953,14 @@ def ev_rank(
         phase_worlds: list[_TrialWorld] | None = None,
     ) -> EVRankEntry:
         base = worlds if phase_worlds is None else phase_worlds
-        terminals = terminal_cache.setdefault(
-            (phase, policy_key, analysis.discard), [],
+        prefetch(
+            (analysis,), budget,
+            policy_key=policy_key,
+            acting_discard_policy=acting_discard_policy,
+            phase=phase,
+            phase_worlds=phase_worlds,
         )
-        for world in base[len(terminals):budget]:
-            calibrated_ron = (
-                _calibrated_ron(calibration, resolved_acting, world.ron_value_hands)
-                if calibration_active
-                else None
-            )
-            terminal_rng = (
-                _OrderedWallRandom(world.wall, world.wall_order)
-                if world.wall_order is not None
-                else random.Random(world.terminal_seed)
-            )
-            terminals.append(resolve_terminal_distribution(
-                world.players,
-                world.wall,
-                resolved_acting,
-                resolved_next,
-                analysis.discard,
-                policy,
-                terminal_rng,
-                dealer_streak=resolved_streak,
-                scheme=scheme,
-                rules=rules,
-                calibrated_ron=calibrated_ron,
-                acting_discard_policy=acting_discard_policy,
-                visible=seen,
-                wall_remaining=world.wall_remaining,
-                opening_live_draw=(
-                    isinstance(context_template, WinValueContext)
-                    and context_template.opening_live_draw
-                ),
-            ))
+        terminals = terminal_cache[(phase, policy_key, analysis.discard)]
         hidden_strata = tuple(
             world.hidden_stratum
             for world in base[:budget]
@@ -1844,9 +1980,11 @@ def ev_rank(
 
     fold_discard = _fold_choice(hand, seen, views, calibration, scheme)
     if exhaustive:
+        prefetch([analysis for analysis, _ in ranked_danger], sims)
         entries = [evaluate(analysis, sims) for analysis, _ in ranked_danger]
     elif reference_fixed_top_k:
         # Legacy benchmark selector retained only for historical attribution.
+        prefetch([analysis for analysis, _ in ranked_danger[:top_k + 2]], sims)
         entries = [
             evaluate(analysis, sims)
             for analysis, _ in ranked_danger[:top_k + 2]
@@ -1856,6 +1994,12 @@ def ev_rank(
         pilot_worlds = build_trial_worlds(
             base_seed ^ PILOT_SEED_STRIDE, trial_limit=pilot_sims,
         )[0]
+        prefetch(
+            [analysis for analysis, _ in ranked_danger],
+            pilot_sims,
+            phase="pilot",
+            phase_worlds=pilot_worlds,
+        )
         pilots = [
             (
                 analysis,
@@ -1909,6 +2053,7 @@ def ev_rank(
         # Survivors are re-priced on the reported base even when the pilot
         # spent the same budget: the pilot's own numbers are selection-tainted
         # and never reach an entry.
+        prefetch([analysis for analysis, _ in screened], sims)
         entries = [evaluate(analysis, sims) for analysis, _ in screened]
 
     fold_analysis = next(

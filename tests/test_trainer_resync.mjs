@@ -52,7 +52,7 @@ globalThis.document = {
   createElement: tag => new Element(tag),
   createElementNS: (_namespace, tag) => new Element(tag),
   createTextNode: text => Object.assign(new Element('#text'), { textContent: text }),
-  documentElement: new Element('html'), head: new Element('head'),
+  documentElement: new Element('html'), head: new Element('head'), body: new Element('body'),
   getElementById: () => toast,
   querySelectorAll: () => [], activeElement: null,
 };
@@ -156,6 +156,20 @@ test('successful act keeps frozen board and evidence during feedback, then advan
   clickText(root, '下一手 ▶');
   expectFrame(root, 11, 3);
   assert.equal(root.querySelector('.current-decision'), null);
+});
+
+// 連莊 changes every payment to and from the dealer and no screen lets the player set
+// it, so the next hand has to take it, and the seat, from the result.
+test('the next hand carries the dealer streak and the seat from the result', async () => {
+  const { root, requests } = setup([
+    { status: 200, body: payload(2, { ...outcome, next_human_seat: 3, next_dealer_streak: 2 }) },
+    { status: 200, body: payload(0, before) },
+  ]);
+  await settle();
+  clickText(root, '再來一局');
+  await settle();
+  assert.equal(requests[1].url, '/api/trainer/new');
+  assert.deepEqual(requests[1].body, { seed: 143, human_seat: 3, dealer_streak: 2, scheme: '3-1' });
 });
 
 test('hand replay explanation keeps the historical board and evidence rather than outcome state', async () => {

@@ -1,10 +1,10 @@
-"""Static coach expressions, text-free coach, and left placement in live modes.
+"""The coach follows the verdict, and choosing the other coach changes no score.
 
 Run: PYTHONPATH=. python tests/check_coach_browser.py
-The coach must add no text to feedback (empty, aria-hidden avatar; see assert_layout).
+Every live mode is graded once, then replayed with identical API responses for
+the other coach: outside her picture and her line, the two rails must be equal.
 """
 
-import json
 import subprocess
 import sys
 
@@ -12,92 +12,75 @@ from playwright.sync_api import sync_playwright
 
 from scripts.check_phone_layout import ROOT, wait_for_server
 
-VIEWPORTS = ((1280, 900), (667, 375))
-EXPRESSIONS = {"best": "happy", "good": "content", "inaccuracy": "puzzled", "mistake": "frown"}
 SHOTS = ROOT / ".shots"
-
-
-def assert_layout(page, selector=".coach-verdict"):
-    problems = page.locator(selector).evaluate_all("""nodes => nodes.flatMap(node => {
-      const avatar = node.querySelector(':scope > .coach-avatar');
-      if (!avatar) return ['missing coach'];
-      const box = avatar.getBoundingClientRect();
-      const verdict = node.getBoundingClientRect();
-      const content = [...node.childNodes].filter(child => child !== avatar);
-      const range = document.createRange();
-      range.setStartBefore(content[0]); range.setEndAfter(content.at(-1));
-      const text = range.getBoundingClientRect();
-      const style = getComputedStyle(avatar);
-      const issues = [];
-      if (box.width <= 0 || box.height <= 0 || !avatar.checkVisibility()) issues.push('hidden coach');
-      if (box.right > Math.min(verdict.left, text.left) + .5) issues.push('coach overlaps verdict/text');
-      if (box.left < 0 || text.right > innerWidth + .5) issues.push('horizontal overflow');
-      if (avatar.textContent !== '') issues.push('coach changes feedback textContent');
-      if (avatar.getAttribute('aria-hidden') !== 'true') issues.push('decorative coach is announced');
-      if (style.animationName !== 'none' || style.transitionDuration !== '0s') issues.push('animated coach');
-      return issues;
-    })""")
-    assert not problems, problems
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
+COACHES = ("yellow-tit", "long-tailed-tit")
+VIEWPORTS = ((1280, 900), (844, 390), (667, 375))
+# The set one player downloads: a lobby pose and six expressions.
+SET_BUDGET = 900_000
 
 COMPONENTS = """async () => {
-  const current = await import('/js/feedback.js');
-  const {withCoach} = await import('/js/sparrow-coach.js');
-  const root = document.querySelector('main');
-  root.replaceChildren();
-  const sheet = document.createElement('section');
-  sheet.className = 'review-rail';
-  sheet.style.cssText = 'position:static;max-width:640px;margin:20px auto';
-  root.append(sheet);
+  const {reviewRailEl} = await import('/js/feedback.js');
+  const {COACHES, setCoach, withCoach} = await import('/js/coach.js');
   const session = {hands: 1, decisions: 1, counts: {best: 0, good: 1, inaccuracy: 0, mistake: 0},
     qualityScore: 100, unresolved: 0, legacy: 0, avgLossPerHand: 0};
-  const cases = ['best', 'good', 'inaccuracy', 'mistake', null].map(verdict => ({verdict, state: 'clear', tile: 1}));
-  cases.push(...['uncertain', 'marginal'].flatMap(state => [
-    {verdict: 'best', state, tile: 1}, {verdict: 'mistake', state, tile: 3},
-  ]));
-  const results = [];
-  for (const item of cases) {
-    const grade = {verdict: item.verdict, marginal: true, ev_delta: .25, ranking_state: item.state,
-      chosen: {discard: item.tile}, top1_vs_top2: {top_discard: 1, runner_up_discard: 2}};
-    const text = '你打 二萬';
-    const expected = item.state !== 'clear' && item.tile === 1 ? 'content'
-      : ({best:'happy', good:'content', inaccuracy:'puzzled', mistake:'frown'}[item.verdict] || 'content');
-    const args = [grade, text, item.tile];
-    const variants = [
-      current.verdictEl(item.verdict, true, .25, text, {rankingState:item.state, chosenInTopPair:item.tile===1}),
-      current.gradeVerdictEl(...args),
-      ...[item.tile, null].map(chosenTile => {
-        const options = {grade, session, chosenTile, choiceText:text};
-        return current.reviewRailEl(options).querySelector('.verdict');
-      }),
-    ];
-    for (const [index, node] of variants.entries()) {
-      const face = node.querySelector('.coach-avatar').dataset.expression;
-      // Every variant reads the pick from grade.chosen, as real payloads carry it.
-      const effective = expected;
-      if (face !== effective) throw Error('wrong expression: ' + JSON.stringify({item,index,face,effective}));
-      const art = node.querySelector('.coach-avatar');
-      const paths = [...art.querySelectorAll('path')].map(path => path.getAttribute('d'));
-      const mouth = {happy:'M43 64q7 5 14 0-2 12-8 9Z', content:'M45 66q5 4 10-1',
-        puzzled:'m29 40 9-2m23 1 8 3M47 67q4-2 8 0', frown:'m29 40 9 2m23 0 8-2M44 69q6-7 12 0'};
-      if (!paths.includes(mouth[effective])) throw Error('expression artwork does not match verdict');
-      if (Boolean(art.querySelector('[transform]')) !== (effective === 'puzzled')) throw Error('missing head tilt');
-      const lobby = await import('/js/lobby.js');
-      const card = lobby.modeCard({hash:'#/quiz', chars:'', desc:''}, 0, null);
-      const silhouette = card.querySelector('.lobby-art svg g path:nth-child(2)').getAttribute('d');
-      if (paths[1] !== silhouette) throw Error('coach must reuse the original lobby silhouette');
-      sheet.append(node);
-      results.push(face);
+  // [verdict, ranking state, chosen tile, expected face]; tiles 1 and 2 are the top pair.
+  const cases = [
+    ['best', 'clear', 1, 'best'], ['good', 'clear', 3, 'good'],
+    ['inaccuracy', 'clear', 3, 'inaccuracy'], ['mistake', 'clear', 3, 'mistake'],
+    [null, 'clear', 3, 'thinking'],
+    ...['uncertain', 'marginal'].flatMap(state => [
+      ['best', state, 1, 'thinking'], ['good', state, 2, 'thinking'], ['mistake', state, 3, 'mistake']]),
+  ];
+  let checked = 0;
+  for (const coach of COACHES) {
+    setCoach(coach.id);
+    for (const [verdict, state, tile, face] of cases) {
+      const grade = {verdict, marginal: false, ev_delta: .25, ranking_state: state,
+        chosen: {discard: tile}, top1_vs_top2: {top_discard: 1, runner_up_discard: 2}};
+      const rail = reviewRailEl({grade, session, chosenTile: tile, choiceText: '你打 二萬'});
+      const portraits = rail.querySelectorAll('.coach-portrait');
+      const what = JSON.stringify({coach: coach.id, verdict, state, tile});
+      if (portraits.length !== 1) throw Error('expected one coach: ' + what);
+      if (portraits[0].dataset.expression !== face) throw Error('wrong face: ' + what + portraits[0].dataset.expression);
+      if (portraits[0].getAttribute('src') !== `assets/anime/${coach.id}/${face}.webp`) throw Error('wrong picture: ' + what);
+      if (portraits[0].getAttribute('alt') !== '') throw Error('decorative portrait is announced');
+      if (rail.querySelector('.coach-line').textContent !== coach.lines[face]) throw Error('wrong line: ' + what);
+      checked += 1;
+    }
+    for (const verdict of [undefined, '', 'unresolved']) {
+      const el = withCoach(document.createElement('p'), verdict);
+      if (el.querySelector('img').dataset.expression !== 'thinking') throw Error('missing-verdict fallback');
+      checked += 1;
     }
   }
-  for (const verdict of [undefined, null, '', 'unresolved', '排名無法分辨']) {
-    const node = withCoach(document.createElement('p'), verdict);
-    node.append('排名無法分辨');
-    if (node.querySelector('svg').dataset.expression !== 'content') throw Error('missing-verdict fallback');
-    sheet.append(node);
+  return checked;
+}"""
+
+LAYOUT = """() => {
+  const issues = [];
+  const portraits = [...document.querySelectorAll('.coach-verdict > .coach-portrait')];
+  if (portraits.length !== 1) return ['expected one coach, got ' + portraits.length];
+  const [portrait] = portraits;
+  const box = portrait.getBoundingClientRect();
+  const verdict = portrait.parentElement.getBoundingClientRect();
+  if (!portrait.complete || !portrait.naturalWidth) issues.push('picture did not load');
+  if (!box.width || !portrait.checkVisibility()) issues.push('hidden coach');
+  if (box.left < verdict.left - .5 || box.right > verdict.right + .5) issues.push('coach leaves her panel');
+  for (const node of portrait.parentElement.querySelectorAll('.text, .delta, .coach-line, .badge')) {
+    const r = node.getBoundingClientRect();
+    if (!r.width) continue;
+    if (r.left < box.right - .5) issues.push('coach covers ' + node.className);
+    if (r.right > verdict.right + .5) issues.push('text leaves the panel: ' + node.className);
   }
-  return results.length + 5;
+  if (document.documentElement.scrollWidth > innerWidth) issues.push('horizontal overflow');
+  return issues;
+}"""
+
+# What the rail says, without the coach.
+SCORES = """() => {
+  const rail = document.querySelector('.review-rail').cloneNode(true);
+  rail.querySelectorAll('.coach-line, .coach-portrait').forEach(node => node.remove());
+  return rail.innerHTML + [...document.querySelectorAll('.tile-score')].map(node => node.outerHTML).join('');
 }"""
 
 
@@ -106,61 +89,129 @@ def exercise(page, url, mode):
     if mode == "trainer":
         page.locator("#tr-seed").fill("1")
         page.get_by_role("button", name="開始新局").click()
-    tiles = page.locator('.seat--bottom .handrow button.tile')
+    tiles = page.locator(".seat--bottom .handrow button.tile")
     tiles.first.wait_for(timeout=180000)
+    # She stays out of the way until the tile is down.
+    assert page.locator(".coach-portrait").count() == 0, f"{mode}: coach shown before the answer"
     tiles.first.click()
     if mode == "attack-defense":
         page.get_by_text("② 點一張防守牌", exact=False).wait_for()
+        assert page.locator(".coach-portrait").count() == 0
         tiles.last.click()
         page.get_by_role("heading", name="作答結果").wait_for()
     else:
         page.locator(".current-decision .verdict").wait_for(timeout=180000)
 
 
+def expected_face(mode, responses):
+    if mode == "attack-defense":
+        grade = next(body for url, body in responses.items() if url.endswith("/attack-defense/grade"))["grade"]
+        return ("mistake", "inaccuracy", "best")[grade["attack"]["correct"] + grade["defense"]["correct"]]
+    payload = next(body for url, body in responses.items() if url.endswith(("/grade", "/act")))
+    grade = payload.get("grade", payload.get("feedback"))
+    chosen = grade.get("chosen_tile", grade.get("chosen", {}).get("discard"))
+    pair = grade.get("top1_vs_top2") or {}
+    tied = grade.get("ranking_state", "clear") != "clear" and chosen in (
+        pair.get("top_discard"), pair.get("runner_up_discard"))
+    return "thinking" if tied else grade["verdict"]
+
+
 def check_mode(browser, url, mode):
-    responses = {}
-    errors = []
-    context = browser.new_context(viewport={"width": 1280, "height": 900})
-    context.add_init_script("Math.random = () => 0; localStorage.setItem('mj-onetap', '1');")
-    page = context.new_page()
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    responses, errors, rails = {}, [], {}
 
     def capture(response):
         if "/api/" in response.url:
             responses[response.url] = response.json()
 
-    page.on("response", capture)
-    try:
-        exercise(page, url, mode)
-        count = 3 if mode == "attack-defense" else 1
-        assert page.locator(".coach-avatar").count() == count
-        if mode == "attack-defense":
-            grade = responses[f"{url}/api/attack-defense/grade"]["grade"]
-            expected = ["happy" if grade[key]["correct"] else "frown" for key in ("attack", "defense")] + ["content"]
+    for coach in COACHES:
+        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context.add_init_script(
+            "Math.random = () => 0; localStorage.setItem('mj-onetap', '1');"
+            f"localStorage.setItem('mj-coach', '{coach}');")
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        if coach == COACHES[0]:
+            page.on("response", capture)
         else:
-            payload = next(value for key, value in responses.items() if key.endswith("/grade") or key.endswith("/act"))
-            grade = payload.get("grade", payload.get("feedback"))
-            chosen = grade.get("chosen_tile", grade.get("chosen", {}).get("discard"))
-            pair = grade.get("top1_vs_top2") or {}
-            unresolved = grade.get("ranking_state", "clear") != "clear" and chosen in (pair.get("top_discard"), pair.get("runner_up_discard"))
-            expected = ["content" if unresolved else EXPRESSIONS.get(grade.get("verdict"), "content")]
-        actual = page.locator(".coach-avatar").evaluate_all("nodes => nodes.map(node => node.dataset.expression)")
-        assert actual == expected, (mode, actual, expected)
-        for theme in "ABCD":
-            page.evaluate("theme => document.documentElement.dataset.tableTheme = theme", theme)
-            for width, height in VIEWPORTS:
-                page.set_viewport_size({"width": width, "height": height})
-                assert_layout(page)
-                page.evaluate("scrollTo(0, 0)")
-                page.screenshot(path=str(SHOTS / f"coach-{theme}-{mode}-{width}.png"), full_page=True)
+            page.route("**/api/**", lambda route: route.fulfill(json=responses[route.request.url]))
+        try:
+            exercise(page, url, mode)
+            portrait = page.locator(".coach-portrait")
+            face = expected_face(mode, responses)
+            assert portrait.get_attribute("src") == f"assets/anime/{coach}/{face}.webp", (mode, coach, face)
+            rails[coach] = page.evaluate(SCORES)
+            page.wait_for_load_state("networkidle")
+            for theme in "ABCD":
+                page.evaluate("theme => document.documentElement.dataset.tableTheme = theme", theme)
+                for width, height in VIEWPORTS:
+                    page.set_viewport_size({"width": width, "height": height})
+                    problems = page.evaluate(LAYOUT)
+                    assert not problems, (mode, coach, theme, width, problems)
+            page.screenshot(path=str(SHOTS / f"coach-{coach}-{mode}.png"), full_page=True)
+        finally:
+            context.close()
+    assert rails[COACHES[0]] == rails[COACHES[1]], f"{mode}: the choice of coach changed the feedback"
+    assert not errors, errors
+    print(f"{mode}: PASS ({face}; same feedback for both coaches; 24 theme/viewport views)", flush=True)
+
+
+def check_picker(browser, url):
+    """The lobby choice is a real radio group, survives a reload, and never needs storage."""
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = context.new_page()
+    try:
+        page.goto(url)
+        group = page.get_by_role("group", name="選一位教練")
+        first, second = (group.get_by_role("radio", name=name) for name in ("黃山雀", "長尾山雀"))
+        pose = page.locator(".teacher > .coach-portrait")
+        assert first.is_checked()
+        first.focus()
+        line = page.locator(".teacher .coach-line")
+        before = line.text_content()
+        page.keyboard.press("ArrowRight")
+        assert second.is_checked()
+        assert pose.get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
+        assert line.text_content() != before
+        assert second.evaluate(
+            "el => parseFloat(getComputedStyle(el.closest('label')).outlineWidth) >= 2"), "no focus ring"
+        page.reload()
+        assert second.is_checked()
+        assert pose.get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
+        page.goto(url + "/#/lessons")
+        greeting = page.locator(".lessons-welcome .coach-portrait")
+        assert greeting.get_attribute("src") == "assets/anime/long-tailed-tit/greeting.webp"
+        page.evaluate("localStorage.setItem('mj-coach', 'nobody')")
+        page.goto(url)
+        page.reload()
+        assert first.is_checked()
+
+        blocked = context.new_page()
+        errors = []
+        blocked.on("pageerror", lambda error: errors.append(str(error)))
+        blocked.add_init_script("Storage.prototype.getItem = Storage.prototype.setItem = () => { throw Error('blocked'); };")
+        blocked.goto(url)
+        assert blocked.get_by_role("radio", name="黃山雀").is_checked()
+        blocked.locator(".coach-picker label").nth(1).click()
+        assert blocked.locator(".teacher > .coach-portrait").get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
         assert not errors, errors
-        print(f"{mode}: PASS ({count} coaches; expression; text-free coach; 8 theme/viewport views)", flush=True)
+        print("Picker: PASS (keyboard, reload, lessons, unknown id, blocked storage)", flush=True)
     finally:
         context.close()
 
 
+def check_assets():
+    faces = {"coach", "greeting", "best", "good", "inaccuracy", "mistake", "thinking"}
+    for coach in COACHES:
+        files = list((ROOT / "server/static/assets/anime" / coach).glob("*.webp"))
+        assert {path.stem for path in files} == faces, (coach, files)
+        size = sum(path.stat().st_size for path in files)
+        assert size <= SET_BUDGET, (coach, size)
+        print(f"Assets {coach}: PASS ({size:,} bytes)", flush=True)
+
+
 def main():
     SHOTS.mkdir(exist_ok=True)
+    check_assets()
     url = "http://127.0.0.1:8770"
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "server.api:app", "--host", "127.0.0.1", "--port", "8770"],
@@ -171,22 +222,16 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
-                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page = browser.new_page()
                 page.goto(url)
-                cases = page.evaluate(COMPONENTS)
-                for theme in "ABCD":
-                    page.evaluate("theme => document.documentElement.dataset.tableTheme = theme", theme)
-                    for width, height in VIEWPORTS:
-                        page.set_viewport_size({"width": width, "height": height})
-                        assert_layout(page)
-                        page.screenshot(path=str(SHOTS / f"coach-{theme}-expressions-{width}.png"), full_page=True)
-                print(f"Components: PASS ({cases} mapping cases; 8 theme/viewport views)", flush=True)
+                print(f"Components: PASS ({page.evaluate(COMPONENTS)} verdict/coach cases)", flush=True)
                 page.close()
+                check_picker(browser, url)
                 for mode in ("quiz", "trainer", "attack-defense", "endgame"):
                     check_mode(browser, url, mode)
             finally:
                 browser.close()
-        print("Coach: PASS (41 component cases; 4 live modes; 40 screenshots)", flush=True)
+        print("Coach: PASS", flush=True)
     finally:
         process.terminate()
         try:

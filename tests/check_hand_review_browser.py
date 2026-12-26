@@ -81,7 +81,7 @@ def verdict_class(grade):
 
 
 def expected_pill(grade):
-    return "≈" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
+    return "≈ 無法區分" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
 
 
 READ_REVIEW = """() => {
@@ -119,7 +119,7 @@ READ_FRAME = """() => {
     recommendation: one('.replay-recommendation').textContent,
     hand: all('.seat--bottom .handrow > .tile').map(tile => Number(tile.dataset.tile)).sort((a, b) => a - b),
     chosen: all('.felt .tile.cut').map(tile => tile.title),
-    offered: one('.offered .tile')?.title ?? null,
+    offered: one('.river > .tile.offered')?.title ?? null,
     wall: Number(all('.center-stats strong')[1].textContent),
     seats: Object.fromEntries(['bottom', 'right', 'top', 'left'].map(side => {
       const seat = one('.seat--' + side);
@@ -129,8 +129,9 @@ READ_FRAME = """() => {
         river: river.map(tile => tile.title),
         fresh: river.flatMap((tile, index) => tile.classList.contains('replay-new') ? [index] : []),
         visibleHighlight: river.every(tile => {
-          const style = getComputedStyle(tile);
-          return !tile.classList.contains('replay-new') || (style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2);
+          // The mark is a ring on the tile's face, clear of the row in front of it.
+          const ring = getComputedStyle(tile, '::before');
+          return !tile.classList.contains('replay-new') || (ring.borderTopStyle === 'solid' && parseFloat(ring.borderTopWidth) >= 2);
         }),
         melds: melds.map(meld => [...meld.querySelectorAll('.tile')].map(tile => tile.title || '覆蓋的牌').sort()),
       }];
@@ -183,8 +184,7 @@ def assert_review(page, grades, label):
     assert len(review["cells"]) == len(grades), (label, review["cells"])
     for number, (cell, grade) in enumerate(zip(review["cells"], grades), 1):
         verdict = verdict_class(grade)
-        text = "≈ 無法區分" if _tied(grade) else expected_pill(grade)
-        assert cell == {"state": verdict, "label": f"第 {number} 手，{text}", "color": review["colors"][verdict]}, cell
+        assert cell == {"state": verdict, "label": f"第 {number} 手，{expected_pill(grade)}", "color": review["colors"][verdict]}, cell
     return review
 
 

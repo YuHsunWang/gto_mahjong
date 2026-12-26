@@ -1,35 +1,31 @@
 // Decision feedback: net-EV comparison, paired-ranking state, and session mix.
 
-import { faceText, tileEl } from './tiles.js';
-import { withCoach } from './sparrow-coach.js';
+import { seatRole } from './table.js';
+import { joined, tileEl, tileMark, tileProse } from './tiles.js';
+import { withCoach } from './coach.js';
 import { choiceIsUnresolved } from './stats.js';
 
 export function publicEvidenceEl(decision) {
-  const section = document.createElement('details');
-  section.className = 'public-evidence';
-  const title = document.createElement('summary');
-  title.textContent = '逐家公開證據';
-  section.append(title);
   const source = decision?.public_evidence;
-  const note = document.createElement('p');
-  note.textContent = '僅核對該家報聽後仍留在本人牌河的同牌；不代表對其他家安全。缺少完整可信來源或符合證據時：無法判定。';
-  section.append(note);
+  const position = decision?.position;
+  const line = (...content) => {
+    const el = document.createElement('p');
+    el.append(...content);
+    return el;
+  };
+  const section = railDetailsEl('逐家公開證據', line('只核對該家報聽後，還留在自己牌河裡的同一張牌；不代表對其他家安全。'));
+  section.className += ' public-evidence';
   if (source?.complete === true && source.source === 'trainer_public_v1') {
-    const provenance = document.createElement('p');
-    provenance.textContent = `公開來源 ${source.scope} · 截止 #${source.cutoff}`;
-    section.append(provenance);
+    section.append(line(`公開來源 ${source.scope} · 截止 #${source.cutoff}`));
   }
-  for (const opponent of decision?.position?.opponents || []) {
-    const group = document.createElement('div');
-    const heading = document.createElement('strong');
-    heading.textContent = `座位 ${opponent.seat}`;
-    group.append(heading);
+  for (const opponent of position?.opponents || []) {
     const projected = source?.opponents?.find(o => o.seat === opponent.seat);
-    for (const [tile, count] of (decision?.position?.hand || []).entries()) {
+    const proven = [];
+    for (const [tile, count] of (position.hand || []).entries()) {
       if (!count) continue;
       const row = projected?.candidates?.find(c => c.tile === tile);
       const e = row?.evidence;
-      const proven = source?.source === 'trainer_public_v1' && source.complete === true
+      const isProven = source?.source === 'trainer_public_v1' && source.complete === true
         && typeof source.scope === 'string' && source.scope.length > 0
         && row?.status === 'retained_post_declaration'
         && e?.scope === source.scope && e.seat === opponent.seat && e.tile === tile
@@ -38,13 +34,15 @@ export function publicEvidenceEl(decision) {
         && Number.isInteger(e.discard_event_id) && e.discard_event_id > e.declaration_event_id
         && Number.isInteger(source.cutoff) && e.cutoff === source.cutoff
         && e.discard_event_id <= source.cutoff;
-      const line = document.createElement('p');
-      line.textContent = `${faceText(tile)}：` + (proven
-        ? `報聽後本人牌河證據（宣告 #${e.declaration_event_id} → 棄牌 #${e.discard_event_id}；截止 #${e.cutoff}；${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`
-        : '無法判定');
-      group.append(line);
+      if (isProven) {
+        proven.push(line(tileMark(tile), `：報聽後本人牌河證據（宣告 #${e.declaration_event_id} → 棄牌 #${
+          e.discard_event_id}；截止 #${e.cutoff}；${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`));
+      }
     }
-    section.append(group);
+    const name = document.createElement('strong');
+    name.textContent = seatRole(opponent.seat, position.seat);
+    // What nothing proves is unknown, never safe.
+    section.append(line(name, proven.length ? '：下列以外的牌無法判定' : '：無法判定'), ...proven);
   }
   return section;
 }
@@ -111,7 +109,7 @@ export function verdictEl(verdict, marginal, evDelta, text, {
   delta.className = 'delta';
   delta.textContent = unresolvedChoice ? '不計排名獎懲' : `預期淨得分差 ${fixed(evDelta)}`;
   el.append(badge, body, delta);
-  return withCoach(el, visualState);
+  return el;
 }
 
 // The verdict line for one graded decision; a pick inside an unresolved top
@@ -177,7 +175,9 @@ export function evTableEl(entries, {
     if (entry.discard === chosenTile) row.classList.add('chosen-row');
     if (resolvedRankingState === 'clear' && entry.discard === bestTile) row.classList.add('model-leader-row');
     if (indistinguishable) row.classList.add('indistinguishable-row');
-    row.append(cell(`${indistinguishable ? '≈ ' : ''}${faceText(entry.discard)}`));
+    const discard = cell(indistinguishable ? '≈ ' : '');
+    discard.append(tileMark(entry.discard));
+    row.append(discard);
     row.append(cell(fixed(entry.net_ev)));
     row.append(cell(entry.ci95 ? `[${fixed(entry.ci95[0])}, ${fixed(entry.ci95[1])}]` : '—'));
     row.append(cell(fixed(entry.p_win, 3)));
@@ -196,7 +196,7 @@ function defensePlanEl(entry) {
   const box = document.createElement('div');
   box.className = 'note defense-plan';
   const title = document.createElement('b');
-  title.textContent = `多巡防守策略：第一張切 ${faceText(plan.first_discard)}（預期淨得分 ${fixed(entry.net_ev)}）`;
+  title.append('多巡防守策略：第一張切 ', tileMark(plan.first_discard), `（預期淨得分 ${fixed(entry.net_ev)}）`);
   const list = document.createElement('ul');
   (plan.principles || []).forEach((principle) => {
     const item = document.createElement('li');
@@ -205,14 +205,18 @@ function defensePlanEl(entry) {
   });
   const safe = document.createElement('div');
   const inventory = Array.isArray(plan.safe_inventory) ? plan.safe_inventory : [];
-  safe.textContent = inventory.length
-    ? `對每一家已報聽對手均有報聽後牌河證據的安全牌庫存：${inventory.map(faceText).join('、')}（不代表對未報聽對手安全）`
-    : '目前沒有可由報聽資訊確認的安全牌庫存；不代表其他牌已確認安全。';
+  if (inventory.length) {
+    safe.append('對每一家已報聽對手均有報聽後牌河證據的安全牌庫存：',
+      ...joined(inventory.map((tile) => [tileMark(tile)]), '、'), '（不代表對未報聽對手安全）');
+  } else {
+    safe.textContent = '目前沒有可由報聽資訊確認的安全牌庫存；不代表其他牌已確認安全。';
+  }
   box.append(title, list, safe);
   return box;
 }
 
 function localizeExplain(explain) {
+  const wind = (seat) => `${'東南西北'[seat]}家`;
   return explain
     .replace('Discard  Net EV  P(win)  E[win value]  E[loss]', '打牌  預期淨得分  P(胡牌)  平均胡牌值  預期損失')
     .replace(/^Best (.+?): /gm, '模型領先牌 $1：')
@@ -224,21 +228,21 @@ function localizeExplain(explain) {
     .replace(/matches the best's (higher|lower) win-EV component\./g,
       (_, direction) => `胡牌預期得分與模型領先牌同樣較${direction === 'higher' ? '高' : '低'}。`)
     .replace(/SAFE\(declared\) vs Opponent (\d+) compared with the next-ranked choice\./g,
-      (_, seat) => `相較下一順位，對手 ${seat} 已報聽的資訊顯示這張牌安全。`)
+      (_, seat) => `相較下一順位，${wind(seat)}已報聽的資訊顯示這張牌安全。`)
     .replace(/matches the best's SAFE\(declared\) read vs Opponent (\d+)\./g,
-      (_, seat) => `你打的牌也符合對手 ${seat} 已報聽的安全牌資訊。`)
+      (_, seat) => `你打的牌也符合${wind(seat)}已報聽的安全牌資訊。`)
     .replace(/(higher|lower) expected loss vs Opponent (\d+) by ([\d.]+) tai than the next-ranked choice\./g,
-      (_, direction, seat, amount) => `相較下一順位，對手 ${seat} 造成的預期損失${direction === 'higher' ? '多' : '少'} ${amount} 台。`)
+      (_, direction, seat, amount) => `相較下一順位，${wind(seat)}造成的預期損失${direction === 'higher' ? '多' : '少'} ${amount} 台。`)
     .replace(/matches the best's (higher|lower)-loss component vs Opponent (\d+)\./g,
-      (_, direction, seat) => `對手 ${seat} 造成的預期損失也與模型領先牌同樣較${direction === 'higher' ? '高' : '低'}。`)
+      (_, direction, seat) => `${wind(seat)}造成的預期損失也與模型領先牌同樣較${direction === 'higher' ? '高' : '低'}。`)
     .replace(/(higher|lower) win EV by ([\d.]+) tai, (offset by safety|but weaker overall safety)\./g,
       (_, direction, amount, safety) => `胡牌預期得分${direction === 'higher' ? '高' : '低'} ${amount} 台，${safety === 'offset by safety' ? '但由安全性抵消' : '但整體安全性較弱'}。`)
     .replace(/(higher|lower) win EV by ([\d.]+) tai\./g,
       (_, direction, amount) => `胡牌預期得分${direction === 'higher' ? '高' : '低'} ${amount} 台。`)
     .replace(/SAFE\(declared\) vs Opponent (\d+)\./g,
-      (_, seat) => `對手 ${seat} 已報聽的資訊顯示這張牌安全。`)
+      (_, seat) => `${wind(seat)}已報聽的資訊顯示這張牌安全。`)
     .replace(/(higher|lower) expected loss vs Opponent (\d+) by ([\d.]+) tai\./g,
-      (_, direction, seat, amount) => `對手 ${seat} 造成的預期損失${direction === 'higher' ? '多' : '少'} ${amount} 台。`);
+      (_, direction, seat, amount) => `${wind(seat)}造成的預期損失${direction === 'higher' ? '多' : '少'} ${amount} 台。`);
 }
 
 export function evDetailsEl(entries, {
@@ -285,43 +289,28 @@ export function evDetailsEl(entries, {
   if (explain) {
     const pre = document.createElement('div');
     pre.className = 'explain';
-    pre.textContent = localizeExplain(explain);
+    pre.append(...tileProse(localizeExplain(explain)));
     details.append(pre);
   }
   return details;
 }
 
+// The rows below it carry the ≈; the measured gap is in evDetailsEl.
 export function rankingBannerEl(grade) {
   const state = grade?.ranking_state || 'clear';
   if (state === 'clear') return null;
-  const gap = grade.top1_vs_top2;
-  const banner = document.createElement('div');
+  const banner = document.createElement('p');
   banner.className = `ranking-banner ranking-banner--${state}`;
-  const title = document.createElement('b');
-  const first = gap && !gap.top_is_fold ? faceText(gap.top_discard) : '選項一';
-  const second = gap && !gap.runner_up_is_fold ? faceText(gap.runner_up_discard) : '選項二';
-  title.textContent = state === 'uncertain'
-    ? `≈ 模型無法區分：${first}與${second}`
-    : `≈ 差異很小：${first}與${second}`;
-  const body = document.createElement('p');
-  if (gap) {
-    const interval = gap.descriptive_interval95 ?? gap.ci95 ?? null;
-    body.textContent = `同批模擬下，前兩選項的預期淨得分差 ${signed(gap.mean)}`
-      + (interval ? `，差值的參考區間 [${signed(interval[0])}, ${signed(interval[1])}]` : '')
-      + (state === 'uncertain'
-        ? '；區間跨過 0，目前模擬預算下視為同等可選。'
-        : '；點估計有順序，但差異低於效果門檻。');
-  } else {
-    body.textContent = '引擎回報排名不可解析；目前模擬預算下不建立領先排序。';
-  }
-  banner.append(title, body);
+  banner.textContent = state === 'uncertain'
+    ? '標 ≈ 的選擇，模擬分不出高下，當作一樣好。'
+    : '標 ≈ 的選擇，分數有先後，但差距很小。';
   return banner;
 }
 
-export function bestLineEl(text) {
+export function bestLineEl(...content) {
   const el = document.createElement('div');
   el.className = 'bestline';
-  el.textContent = text;
+  el.append(...content);
   return el;
 }
 
@@ -480,6 +469,8 @@ const VERDICT_BANDS = {
   mistake: 'q-wrong',
 };
 
+const gapText = (gap) => (gap <= 0 ? '領先' : `−${gap.toFixed(gap < 10 ? 2 : 1)}`);
+
 // Score badges for the graded hand, keyed by tile: each evaluated discard's
 // net-EV gap to the point leader. The chosen tile follows the verdict so its
 // badge agrees with the headline; an unresolved top pair is never ranked.
@@ -497,7 +488,7 @@ export function tileScores(grade, chosenTile) {
     }
     const gap = mine ? grade.ev_delta : pointLeader - entry.net_ev;
     scores[entry.discard] = {
-      text: gap <= 0 ? '領先' : `−${gap.toFixed(gap < 10 ? 2 : 1)}`,
+      text: gapText(gap),
       band: mine ? VERDICT_BANDS[grade.verdict] : optionBand(gap, grade.verdict_thresholds)[0],
       mine,
     };
@@ -511,7 +502,7 @@ const BAND_LABELS = Object.fromEntries(
 
 // The rail's headline: a verdict seal, the choice, and the gap to the leader.
 // A pick inside an unresolved top pair gets ≈ and no number, as in verdictEl.
-function headlineEl(grade, text) {
+function headlineEl(grade, content) {
   const state = grade.ranking_state || 'clear';
   const unresolved = choiceIsUnresolved(grade);
   const el = document.createElement('div');
@@ -523,63 +514,94 @@ function headlineEl(grade, text) {
   body.className = 'verdict-body';
   const title = document.createElement('h2');
   title.className = 'text';
-  title.textContent = text;
+  title.append(...[content].flat());
   const line = document.createElement('p');
   line.className = 'delta';
   if (unresolved) {
-    line.textContent = `${state === 'uncertain' ? '≈ 無法區分' : '≈ 差異很小'}，不計排名獎懲`;
+    line.textContent = '這一手不計分';
   } else {
     line.textContent = `預期淨得分差 ${fixed(grade.ev_delta)}`
       + (grade.marginal && state === 'clear' ? '（邊緣）' : '');
   }
   body.append(title, line);
   el.append(seal, body);
-  return withCoach(el, unresolved ? 'unresolved' : grade.verdict);
+  return withCoach(el, unresolved ? 'unresolved' : grade.verdict, body);
 }
 
-// One row per evaluated discard, point leader first. Text and colour come from
-// tileScores, so a row always matches the score badge on that tile in the hand.
-function optionListEl(grade, chosenTile) {
-  const entries = (grade.ranked || []).filter((entry) => !entry.is_fold);
-  if (!entries.length) return null;
-  const scores = tileScores(grade, chosenTile);
-  const state = grade.ranking_state || 'clear';
+// The choices with their gap to the leader, best first. Each row is
+// { label: nodes, score: { text, band, mine }, tile }.
+function optionListEl(grade, title, mineText, rows) {
+  if (!rows.length) return null;
   const section = document.createElement('section');
   section.className = 'option-list';
   const heading = document.createElement('h3');
-  heading.textContent = '每張牌和模型領先的差距';
+  heading.textContent = title;
   const list = document.createElement('ol');
-  entries.forEach((entry) => {
-    const score = scores[entry.discard];
+  rows.forEach(({ label, score, tile }) => {
     const row = document.createElement('li');
     row.className = `option-row ${score.band}${score.mine ? ' chosen' : ''}`;
-    row.dataset.tile = String(entry.discard);
-    const tile = tileEl(entry.discard, { size: 'sm' });
-    tile.setAttribute('aria-hidden', 'true');
+    if (tile !== undefined) row.dataset.tile = String(tile);
     const name = document.createElement('span');
     name.className = 'option-name';
-    name.textContent = faceText(entry.discard);
-    if (score.mine) {
-      const mine = document.createElement('small');
-      mine.textContent = '你打的';
-      name.append(mine);
-    }
+    name.append(...label);
+    const mine = document.createElement('span');
+    mine.className = 'option-mine';
+    if (score.mine) mine.textContent = mineText;
     const gap = document.createElement('span');
     gap.className = 'option-gap';
     gap.textContent = score.text;
     const pill = document.createElement('span');
     pill.className = `option-pill ${score.band}`;
     pill.textContent = score.band === 'q-unresolved'
-      ? (state === 'uncertain' ? '無法區分' : '差異很小')
-      : BAND_LABELS[score.band];
-    row.append(tile, name, gap, pill);
+      ? (grade.ranking_state === 'uncertain' ? '無法區分' : '差異很小')
+      : BAND_LABELS[score.band] || '';
+    row.append(name, mine, gap, pill);
     list.append(row);
   });
   section.append(heading, list);
   return section;
 }
 
-function railDetailsEl(title, ...children) {
+// Text and colour come from tileScores, so a row always matches the score badge on
+// that tile in the hand.
+function discardListEl(grade, chosenTile) {
+  const scores = tileScores(grade, chosenTile);
+  return optionListEl(grade, '每張牌和模型領先的差距', '你打的',
+    (grade.ranked || []).filter((entry) => !entry.is_fold).map(({ discard }) => (
+      { label: [tileEl(discard, { size: 'sm' })], score: scores[discard], tile: discard })));
+}
+
+// Answers to a call or kong. The server sends no cut-offs for these, so only the
+// leader and the player's own answer carry a verdict.
+function answerListEl(grade, answers) {
+  const unresolved = (grade.ranking_state || 'clear') !== 'clear';
+  return optionListEl(grade, '每個選擇和模型領先的差距', '你選的', answers.map(({ index, label, ev }) => {
+    const mine = index === grade.choice;
+    if (unresolved && grade.indistinguishable_indices?.includes(index)) {
+      return { label: label(), score: { text: '≈', band: 'q-unresolved', mine } };
+    }
+    const gap = mine ? grade.ev_delta : answers[0].ev - ev;
+    const band = mine ? VERDICT_BANDS[grade.verdict] : gap <= 0 ? 'q-best' : '';
+    return { label: label(), score: { text: gapText(gap), band, mine } };
+  }));
+}
+
+function answerTableEl(answers) {
+  const table = document.createElement('table');
+  table.className = 'evtable';
+  const head = document.createElement('tr');
+  head.append(cell('選擇', 'th'), cell('預期淨得分', 'th'));
+  table.append(head, ...answers.map(({ label, ev }) => {
+    const row = document.createElement('tr');
+    const name = cell('');
+    name.append(...label());
+    row.append(name, cell(fixed(ev)));
+    return row;
+  }));
+  return table;
+}
+
+export function railDetailsEl(title, ...children) {
   const details = document.createElement('details');
   details.className = 'rail-details';
   const summary = document.createElement('summary');
@@ -592,15 +614,24 @@ export function reviewRailEl({
   grade = null,
   session,
   chosenTile = null,
-  choiceText = null,
+  choiceText = null, // text, or a list mixing text with drawn tiles
+  answers = null, // a call's or kong's choices, best first: { index, ev, label() }
+  seed = null,
   metadata = null,
   primaryLabel = '已完成局數',
   primaryValue = session.hands,
   showHandLoss = true,
 } = {}) {
   const rail = document.createElement('aside');
-  rail.className = 'review-rail';
+  rail.className = `review-rail${grade ? ' graded' : ''}`;
   rail.setAttribute('aria-label', '這一手的講評');
+
+  const folds = document.createElement('div');
+  folds.className = 'rail-folds';
+  // An opened section can start below the fold of the rail's own scroller.
+  folds.addEventListener('toggle', ({ target }) => {
+    if (target.open && target.parentElement === folds) rail.scrollTop = target.offsetTop;
+  }, true);
 
   if (grade) {
     const effectiveChosen = chosenTile ?? grade.chosen?.discard ?? null;
@@ -608,7 +639,7 @@ export function reviewRailEl({
     current.className = 'current-decision';
     current.append(headlineEl(
       grade,
-      choiceText || (effectiveChosen === null ? '本次選擇' : `你打 ${faceText(effectiveChosen)}`),
+      choiceText || (effectiveChosen === null ? '本次選擇' : ['你打 ', tileMark(effectiveChosen)]),
     ));
     const mistake = mistakeLabelEl(grade);
     if (mistake) current.append(mistake);
@@ -617,13 +648,13 @@ export function reviewRailEl({
     rail.append(current);
     const banner = rankingBannerEl(grade);
     if (banner) rail.append(banner);
-    const options = optionListEl(grade, effectiveChosen);
+    const options = answers ? answerListEl(grade, answers) : discardListEl(grade, effectiveChosen);
     if (options) rail.append(options);
 
     // Everything the old 摘要 / 選項格 tabs showed, one click away.
-    const numbers = [];
+    const numbers = answers ? [answerTableEl(answers)] : [];
     if ((grade.ranking_state || 'clear') === 'clear' && grade.best?.discard !== undefined) {
-      numbers.push(bestLineEl(`模型領先選項：${faceText(grade.best.discard)}（預期淨得分 ${fixed(grade.best.net_ev)}）`));
+      numbers.push(bestLineEl('模型領先選項：', tileMark(grade.best.discard), `（預期淨得分 ${fixed(grade.best.net_ev)}）`));
     }
     const currentEvidence = currentEvidenceEl(grade);
     if (currentEvidence) numbers.push(currentEvidence);
@@ -640,7 +671,7 @@ export function reviewRailEl({
         rankingState: grade.ranking_state || 'clear',
       }));
     }
-    if (numbers.length) rail.append(railDetailsEl('詳細數字', ...numbers));
+    if (numbers.length) folds.append(railDetailsEl('詳細數字', ...numbers));
   } else {
     const empty = document.createElement('p');
     empty.className = 'review-empty';
@@ -648,12 +679,20 @@ export function reviewRailEl({
     rail.append(empty);
   }
 
-  rail.append(
+  const scope = [modelScopeEl(metadata)];
+  if (seed !== null) {
+    const deal = document.createElement('div');
+    deal.className = 'note';
+    deal.textContent = `這副牌的編號：${seed}`;
+    scope.push(deal);
+  }
+  folds.append(
     railDetailsEl('這次練習的統計', qualitySummaryEl(session, metadata, {
       primaryLabel, primaryValue, showHandLoss,
     })),
-    railDetailsEl('分數是怎麼算的', modelScopeEl(metadata)),
+    railDetailsEl('分數是怎麼算的', ...scope),
   );
+  rail.append(folds);
   return rail;
 }
 

@@ -33,19 +33,18 @@ def audit_tokens(page):
     surfaces = ['page', 'bg', 'felt-0', 'felt-1', 'felt-2', 'panel', 'lacquer']
     groups = {
         'body': [(ink, surface) for ink in ['ink', 'ink-dim', 'ink-faint', 'focus', 'gold-edge'] for surface in surfaces],
-        'rail': [('wood-ink', s) for s in ['wood-hi', 'wood-lo', 'panel']] + [('ink', 'wood-hi')],
-        'tile labels': [('mode-ink', 'bone'), ('mode-red', 'bone'), ('bone', 'tool-red'), ('bone', 'tool-blue')],
+        'header': [(ink, 'night') for ink in ['night-ink', 'brass', 'sun']],
+        'chips': [('ink', 'wood-hi')],
         'verdict/score': [(ink, q) for ink in ['#14101a', '#241b32', 'badge-ink'] for q in ['q-best', 'q-correct', 'q-inaccuracy', 'q-wrong', 'q-unresolved']]
-                         + [('q-best', 'badge-surface'), ('#f0a0a0', 'badge-surface'), ('#9fc0f0', 'badge-surface'), ('#ffffff', 'red'), ('#ffffff', '#765bbe')],
-        'actions': [(ink, 'gold') for ink in ['#241300', '#1d1608', '#2b1900']],
-        'result': [(ink, surface) for ink in ['win-ink', 'lose-ink'] for surface in ['felt-0', 'felt-1', 'felt-2']],
+                         + [('q-best', 'badge-surface'), ('#f0a0a0', 'badge-surface'), ('#9fc0f0', 'badge-surface'), ('#ffffff', 'red')],
+        'actions': [('sun-ink', 'sun')],
+        'result': [(ink, 'panel') for ink in ['win-ink', 'lose-ink']],
     }
     result = {}
     for group, pairs in groups.items():
         values = [(contrast(tokens.get(a, a), tokens.get(b, b)), a, b) for a, b in pairs]
         minimum = min(values)
-        threshold = 3 if group == 'result' else 4.5
-        assert minimum[0] >= threshold, (page.locator('html').get_attribute('data-table-theme'), group, minimum)
+        assert minimum[0] >= 4.5, (page.locator('html').get_attribute('data-table-theme'), group, minimum)
         result[group] = round(minimum[0], 2)
     return result
 
@@ -88,7 +87,7 @@ def check_lobby(browser, url):
                 cards = page.locator('.lobby a')
                 assert cards.count() == 7
                 assert cards.evaluate_all('(cards) => cards.map(c => c.hash)') == ['#/' + route for route, _ in entries]
-                assert page.locator('.lobby-art svg').count() == 5
+                assert page.locator('.lobby-art').count() == 5
                 assert page.locator('.lobby-progress').all_text_contents() == ['還沒練過'] * 4
                 assert page.locator('.home-settings .scheme-toggle button').count() == 2
                 assert page.get_by_role('combobox', name='牌桌風格', exact=True).is_visible()
@@ -130,10 +129,10 @@ def check_lobby(browser, url):
                     page.get_by_role('heading', name=heading).wait_for()
                     page.wait_for_load_state('networkidle', timeout=180000)
             page.goto(url)
-        # Original header order: scheme pills, theme select, one-tap checkbox.
+        # Header order (scheme pills, theme select, one-tap checkbox), then the coach, then the cards.
         page.goto(url)
         page.locator('.skip-link').focus()
-        for selector in ('.scheme-toggle button:nth-of-type(1)', '.scheme-toggle button:nth-of-type(2)', '.theme-control select', '.home-settings input', '.lobby-card:first-child'):
+        for selector in ('.scheme-toggle button:nth-of-type(1)', '.scheme-toggle button:nth-of-type(2)', '.theme-control select', '.home-settings input', '.coach-picker input:checked', '.lobby-card:first-child'):
             page.keyboard.press('Tab')
             assert page.locator(selector).evaluate('(el) => el === document.activeElement'), selector
         page.get_by_role('button', name='底5台2', exact=True).click()

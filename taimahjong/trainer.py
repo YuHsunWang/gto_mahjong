@@ -25,7 +25,7 @@ from .analysis import AnalysisContext, DEFAULT_ANALYSIS_CONTEXT
 from .calibration import Calibration
 from .config import DEFAULT_RULES, RulesConfig, resolve_ron_claims
 from .danger import DeclaredKong, DeclaredMeld, KongLike, MeldLike, kong_tiles, meld_tiles
-from .ev import EVRankEntry, FLOWERLESS_DEAD_WALL_TILES, WinValueContext, paired_delta_moments, declaration_ev, evaluate_discard, evaluate_pass, ev_rank
+from .ev import EVRankEntry, FLOWERLESS_DEAD_WALL_TILES, WinValueContext, paired_delta_moments, declaration_ev, evaluate_discard, evaluate_pass, ev_rank, remaining_draws, robbed_kong_risk
 from .moments import SampleMoments
 from .trainer_evidence import TrainerPublicCapture, TrainerPublicEvidence
 from .opponent_shanten import OpponentShanten
@@ -45,6 +45,7 @@ from .selfplay import (
     _declare_kong,
     _declared,
     _decision_snapshot,
+    _is_first_draw,
     _legal_call_options,
     _policy_call_options,
     _robbing_winners,
@@ -83,6 +84,21 @@ class TrainerCallDecision:
     offered_tile: int
     discarder: int
     options: tuple[CallOption, ...]
+    public_evidence: TrainerPublicEvidence | None = None
+
+
+@dataclass(frozen=True)
+class TrainerWinDecision:
+    """The human may ron on an opponent's discard (胡) or pass it (過).
+
+    ``position`` is the same view as a call decision (its ``drawn_tile`` carries
+    the offered tile). Send True to win or False to pass; a passed tile is
+    過水 (#136): the human cannot ron it again until their own next discard.
+    """
+
+    position: QuizPosition
+    offered_tile: int
+    discarder: int
     public_evidence: TrainerPublicEvidence | None = None
 
 
@@ -224,9 +240,9 @@ class KongEvaluation:
     action and the chosen action are refined through :func:`quiz.resolve_adaptive`
     exactly like call grading. A declared kong is valued as the one-step
     expectation over its dead-wall replacement tile, followed by the best
-    post-kong discard EV. This deliberately does not roll out the replacement
-    draw's full continuation or price its +1 槓上開花 upside; the existing EV
-    simulator preserves each kong's concealed/exposed state for win scoring.
+    post-kong discard EV. A replacement that completes the hand settles as a
+    self-draw (槓上開花 for 暗槓/加槓), and an added kong first pays its risk of
+    being robbed (搶槓). Later kongs are still not modelled.
     """
 
     pass_ev: float
@@ -332,9 +348,15 @@ def _ron_winners(
     tile: int,
     players: list[Player],
     rules: RulesConfig = DEFAULT_RULES,
+    blocked: frozenset[int] = frozenset(),
 ) -> tuple[int, ...]:
-    """Seats that win on ``tile`` (including the human), under ``rules``."""
+    """Seats that win on ``tile`` (including the human), under ``rules``.
+
+    ``blocked`` seats may not ron this tile (過水).
+    """
     def can_win(index: int) -> bool:
+        if index in blocked:
+            return False
         hand = players[index].hand
         completed = tuple(hand[:tile] + [hand[tile] + 1] + hand[tile + 1:])
         return _cached_shanten(completed, _declared(players[index])) == -1
@@ -353,7 +375,8 @@ def _outcome(outcome: str, winner: int | None, discarder: int | None,
              winning_tile: int | None = None,
              scheme: ScoringScheme = DEFAULT_SCHEME,
              kong_bloom: bool = False,
-             wall_remaining: int | None = None) -> TrainerOutcome:
+             wall_remaining: int | None = None,
+             first_draw: bool = False) -> TrainerOutcome:
     score = None
     if winning_player is not None:
         assert winner is not None and winning_hand is not None and winning_tile is not None
@@ -372,6 +395,8 @@ def _outcome(outcome: str, winner: int | None, discarder: int | None,
                 kong_bloom=kong_bloom,
                 robbed_kong=robbed_kong,
                 last_tile=wall_remaining == 0 and not robbed_kong,
+                heavenly=first_draw and winner == DEALER_SEAT,
+                earthly=first_draw and winner != DEALER_SEAT,
                 rules=rules,
             ),
             tuple(winning_player.kongs),
@@ -559,6 +584,7 @@ def _pass_estimate(
         replace(_score_template(position), opening_live_draw=False),
         calibration=calibration, opponent_shanten=opponent_shanten,
         scheme=scheme,
+        next_seat=(decision.discarder + 1) % 4,
     )
 
 
@@ -707,20 +733,69 @@ def _open_kong_call_ev(
     kongs = position.own_kongs + ((tile, False),)
     concealed = tuple(hand)
     public_counts = tuple(public)
-    unseen = [4 - concealed[index] - public_counts[index] for index in range(34)]
-    total = sum(count for count in unseen if count > 0)
+    return _replacement_draw_ev(
+        position, concealed, position.own_melds, kongs, public_counts, base_seed,
+        sims, scheme, calibration, opponent_shanten, kong_bloom=False,
+    )
+
+
+def _replacement_draw_ev(
+    position: QuizPosition,
+    hand: tuple[int, ...],
+    melds: tuple[MeldLike, ...],
+    kongs: tuple[KongLike, ...],
+    public_counts: tuple[int, ...],
+    base_seed: int,
+    sims: int,
+    scheme: ScoringScheme = DEFAULT_SCHEME,
+    calibration: Calibration | None = None,
+    opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
+    *,
+    kong_bloom: bool,
+) -> float:
+    """Mean payment over the replacement tile of a kong that stands.
+
+    A replacement that completes the hand settles at once, as in
+    :func:`play_trainer`; every other one goes on to its best discard, played
+    into a live wall that the kong's backfill has shortened (一槓一). A kong
+    with no live tile left to backfill ends the hand as a draw.
+    """
+    if position.wall_remaining < KONG_DEAD_WALL_BACKFILL_TILES:
+        return 0.0
+    wall_remaining = position.wall_remaining - KONG_DEAD_WALL_BACKFILL_TILES
+    after = replace(
+        position, wall_remaining=wall_remaining,
+        draws_remaining=min(
+            position.draws_remaining, remaining_draws(hand, wall_remaining=wall_remaining),
+        ),
+    )
+    unseen = [max(0, 4 - hand[tile] - public_counts[tile]) for tile in range(34)]
+    total = sum(unseen)
     if total <= 0:
         return 0.0
+    winners = [Player("attack") for _ in range(4)]
+    winners[position.seat].melds = list(melds)
+    winners[position.seat].kongs = list(kongs)
     expected = 0.0
-    for replacement, copies in enumerate(unseen):
-        if copies <= 0:
+    for tile, copies in enumerate(unseen):
+        if not copies:
             continue
-        post = list(concealed)
-        post[replacement] += 1
-        expected += copies * _best_discard_ev(
-            position, tuple(post), position.own_melds, kongs, public_counts,
-            base_seed, sims, scheme, calibration, opponent_shanten, opening_live_draw=False,
-        )
+        drawn = list(hand)
+        drawn[tile] += 1
+        post = tuple(drawn)
+        if _cached_shanten(post, len(melds) + len(kongs)) == -1:
+            deltas, _ = _settlement(
+                "tsumo", position.seat, None, winners, post, tile,
+                position.dealer_streak, scheme, kong_bloom=kong_bloom,
+                # As in play_trainer, only an own-draw kong can be 海底 as well.
+                wall_remaining=wall_remaining if kong_bloom else None,
+            )
+            expected += copies * deltas[position.seat]
+        else:
+            expected += copies * _best_discard_ev(
+                after, post, melds, kongs, public_counts, base_seed, sims,
+                scheme, calibration, opponent_shanten, opening_live_draw=False,
+            )
     return expected / total
 
 
@@ -785,25 +860,22 @@ def _kong_option_ev(
 
     The replacement distribution uses all currently unseen tile copies. This is
     an observable-state approximation: the dead wall itself is hidden, as are
-    opponents' concealed hands.
+    opponents' concealed hands. An added kong may first be robbed (搶槓).
     """
     position = decision.position
     hand, melds, kongs, public = _post_kong_state(position, option)
-    unseen = [4 - hand[tile] - public[tile] for tile in range(34)]
-    total = sum(count for count in unseen if count > 0)
-    if total <= 0:
-        return 0.0
-    expected = 0.0
-    for tile, copies in enumerate(unseen):
-        if copies <= 0:
-            continue
-        replacement = list(hand)
-        replacement[tile] += 1
-        expected += copies * _best_discard_ev(
-            position, tuple(replacement), melds, kongs, public, base_seed, sims,
-            scheme, calibration, opponent_shanten, opening_live_draw=False,
+    robbed, payment = 0.0, 0.0
+    if option.kind == "added":
+        robbed, payment = robbed_kong_risk(
+            hand, option.tile, [opponent.view() for opponent in position.opponents],
+            public, position.draws_remaining, base_seed, sims,
+            position.dealer_streak, _score_template(position),
+            calibration, scheme, opponent_shanten=opponent_shanten,
         )
-    return expected / total
+    return payment + (1.0 - robbed) * _replacement_draw_ev(
+        position, hand, melds, kongs, public, base_seed, sims,
+        scheme, calibration, opponent_shanten, kong_bloom=True,
+    )
 
 
 def evaluate_call(
@@ -871,11 +943,9 @@ def evaluate_kong(
 
     The non-kong action uses the ordinary best discard EV from the current
     concealed hand. Each kong action removes its tiles, treats the kong as one
-    declared set, and averages the best post-replacement discard EV over one
-    unseen replacement tile. This intentionally omits a full post-kong rollout
-    and the +1 槓上開花 scoring upside, because the existing EV simulator does
-    not carry kong state; it is a lightweight, explicitly approximate teaching
-    comparison rather than a complete kong simulator.
+    declared set, and averages over one unseen replacement tile: a winning tile
+    settles as 槓上開花, any other takes its best discard EV. An added kong also
+    pays its risk of being robbed. Later kongs are not modelled.
     """
     context = quiz._analysis_context(scheme, analysis)
     scheme = context.game.scheme
@@ -936,6 +1006,7 @@ def play_trainer(
     streak and the next hand's streak/human seat (see :func:`_outcome`).
 
     Yields :class:`TrainerDecision` (a discard; send back a tile index),
+    :class:`TrainerWinDecision` (a ron the human may take; send True or False),
     :class:`TrainerKongDecision` (a legal self-draw 暗槓/加槓; send an option
     index, or None/-1 to skip), or :class:`TrainerCallDecision` (a
     大明槓/pon/chi you may declare on an opponent's discard; send an option
@@ -948,6 +1019,8 @@ def play_trainer(
         while not isinstance(item, TrainerOutcome):
             if isinstance(item, TrainerDecision):
                 item = gen.send(chosen_tile)     # tile index in hand
+            elif isinstance(item, TrainerWinDecision):
+                item = gen.send(take_win)        # True to ron, False to pass
             else:                                # TrainerKongDecision / TrainerCallDecision
                 item = gen.send(option_index)    # int to call, None to pass
     """
@@ -975,6 +1048,8 @@ def play_trainer(
     any_call = False
     actions = 0
     public_capture = TrainerPublicCapture()
+    # 過水: tiles the human passed a ron on since their own last discard.
+    passed_wins: set[int] = set()
 
     while True:
         actions += 1
@@ -1000,16 +1075,17 @@ def play_trainer(
             player.hand[drawn_tile] += 1
             if _cached_shanten(tuple(player.hand), _declared(player)) == -1:
                 winning_hand = tuple(player.hand)
+                first_draw = _is_first_draw(players, current)
                 deltas, _ = _settlement(
                     "tsumo", current, None, players, winning_hand, drawn_tile,
                     dealer_streak, scheme,
-                    wall_remaining=len(wall), rules=rules,
+                    wall_remaining=len(wall), rules=rules, first_draw=first_draw,
                 )
                 yield _outcome(
                     "tsumo", current, None, human_seat, deltas, actions,
                     dealer_streak, rules=rules, winning_player=player,
                     winning_hand=winning_hand, winning_tile=drawn_tile, scheme=scheme,
-                    wall_remaining=len(wall),
+                    wall_remaining=len(wall), first_draw=first_draw,
                     migi_declared=players[human_seat].declared,
                 )
                 return
@@ -1108,6 +1184,8 @@ def play_trainer(
             tile, _ = _choose_discard(current, drawn_tile, players, scheme, rules=rules)
 
         origin = "tsumogiri" if drawn_tile == tile else "tedashi"
+        if current == human_seat:
+            passed_wins.clear()
         player.hand[tile] -= 1
         turn = player.discards + 1
         true_tenpai = _cached_shanten(tuple(player.hand), _declared(player)) == 0
@@ -1120,7 +1198,17 @@ def play_trainer(
 
         public_capture.discard(current, tile, origin, player.discards, player.declared)
 
-        winners = _ron_winners(current, tile, players, rules)
+        blocked = frozenset({human_seat}) if tile in passed_wins else frozenset()
+        winners = _ron_winners(current, tile, players, rules, blocked)
+        if human_seat in winners and not players[human_seat].declared:
+            # A migi-declared human plays automatically and always wins.
+            position = _trainer_position(human_seat, tile, players, len(wall), seed)
+            take = yield TrainerWinDecision(position, tile, current, public_capture.snapshot())
+            if not isinstance(take, bool):
+                raise ValueError("sent win choice must be True (胡) or False (過)")
+            if not take:
+                passed_wins.add(tile)
+                winners = _ron_winners(current, tile, players, rules, blocked | {human_seat})
         if winners:
             winning_hands = {}
             for ron_winner in winners:

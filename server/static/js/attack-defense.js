@@ -1,20 +1,24 @@
 // Two choices from one unchanged public snapshot; stats count individual taps.
 
 import { post, showError, randomSeed } from './api.js';
-import { feltEl, computingEl, faceText } from './table.js';
+import { feltEl, computingEl } from './table.js';
+import { joined, tileMark } from './tiles.js';
+import { railDetailsEl } from './feedback.js';
 import { record, summary } from './stats.js';
-import { withCoach } from './sparrow-coach.js';
+import { withCoach } from './coach.js';
 
 const MODE = 'attack-defense';
 const STATS_SCHEME = 'drill'; // No payout-dependent grading in this mode.
-const WINDS = ['東', '南', '西', '北'];
 
-function textEl(tag, text, className = '') {
+// `content` is text, or a list mixing text with drawn tiles.
+function textEl(tag, content, className = '') {
   const el = document.createElement(tag);
   el.className = className;
-  el.textContent = text;
+  el.append(...[content].flat());
   return el;
 }
+
+const tileList = (tiles) => joined(tiles.map((tile) => [tileMark(tile)]), '、');
 
 export function attackDefenseScreen(root) {
   let seeds = null;
@@ -83,7 +87,7 @@ export function attackDefenseScreen(root) {
 
   function controls() {
     const row = textEl('div', '', 'controls');
-    const next = textEl('button', phase === 'feedback' ? '下一題 ▶' : '換一題', 'btn primary');
+    const next = phase === 'feedback' ? textEl('button', '下一題 ▶', 'btn primary') : textEl('button', '換一題', 'btn');
     next.addEventListener('click', () => generate());
     row.append(next);
     if (phase === 'defense') {
@@ -103,30 +107,45 @@ export function attackDefenseScreen(root) {
     const rail = textEl('aside', '', 'review-rail attack-defense-feedback');
     rail.setAttribute('aria-live', 'polite');
     const stats = summary(MODE, STATS_SCHEME);
-    rail.append(textEl('h2', result ? '作答結果' : '攻守各選一張'));
-    rail.append(textEl('p', `已答 ${stats.decisions} 次選牌 · 正確率 ${stats.qualityScore ?? '—'}%`));
+    const score = stats.qualityScore === null ? '' : `，正確率 ${stats.qualityScore}%`;
+    const statistics = railDetailsEl('這次練習的統計', textEl('p', `已答 ${stats.decisions} 次選牌${score}。`));
     if (!result) {
-      rail.append(textEl('p', '先選攻擊牌，再選防守牌；兩次都從原手牌選，可以選同一張。'));
-      rail.append(textEl('p', '攻擊：先比向聽數，再比進張數。防守：選本手風險最低的牌；同分都算對。'));
+      rail.append(
+        textEl('h2', '攻守各選一張'),
+        textEl('p', '先選攻擊牌，再選防守牌，可以是同一張。'),
+        railDetailsEl('怎樣算對',
+          textEl('p', '攻擊：先比向聽數，再比進張數。'),
+          textEl('p', '防守：選這手風險最低的牌。同分都算對。')),
+        statistics,
+      );
       return rail;
     }
+    // One face for the pair of answers: both right, one right, none right.
+    const verdict = ['mistake', 'inaccuracy', 'best'][result.attack.correct + result.defense.correct];
+    const headline = textEl('div', textEl('h2', '作答結果', 'text'), 'verdict-body');
+    const current = textEl('div', withCoach(textEl('div', headline, `verdict verdict--seal ${verdict}`), verdict, headline), 'current-decision');
+    rail.classList.add('graded');
+    rail.append(current);
     for (const [key, label] of [['attack', '攻擊牌'], ['defense', '防守牌']]) {
       const tap = result[key];
-      const line = `${tap.correct ? '✓' : '✗'} ${label}：${faceText(tap.tile)}`;
-      rail.append(withCoach(textEl('p', line + (tap.correct ? '' : `；正確牌：${tap.correct_tiles.map(faceText).join('、')}`)), tap.correct ? 'best' : 'mistake'));
+      const line = [`${tap.correct ? '✓' : '✗'} ${label}：`, tileMark(tap.tile)];
+      if (!tap.correct) line.push('；正確牌：', ...tileList(tap.correct_tiles));
+      rail.append(textEl('p', line));
     }
     rail.append(
       textEl('p', `攻擊進張數：你選的 ${result.attack.ukeire} 張／最佳攻擊牌 ${result.attack.best_ukeire} 張`),
       textEl('p', `防守牌風險：${result.defense.risk_level}；攻擊牌風險：${result.attack.risk_level}`),
-      textEl('p', '安全／普通／危險是本手可打牌的相對排名，同分同級；並非放槍機率。'),
     );
     if (result.shared_tiles.length) {
-      rail.append(textEl('p', `這張攻守都對：${result.shared_tiles.map(faceText).join('、')}`));
+      rail.append(textEl('p', ['這張攻守都對：', ...tileList(result.shared_tiles)]));
     }
     rail.append(
-      withCoach(textEl('h3', result.recommendation.verdict)),
-      textEl('p', `這個局面建議打：${faceText(result.recommendation.tile)}`),
-      textEl('p', '出牌建議依四家全攻的牌局研究；風險模型來自內建機器人，未經真人牌局校準。'),
+      textEl('h3', result.recommendation.verdict),
+      textEl('p', ['這個局面建議打：', tileMark(result.recommendation.tile)]),
+      statistics,
+      railDetailsEl('分數是怎麼算的',
+        textEl('p', '安全／普通／危險是這手能打的牌互相比較，同分同級；不是放槍機率。'),
+        textEl('p', '出牌建議依四家全攻的牌局研究；風險模型來自內建機器人，未經真人牌局校準。')),
     );
     return rail;
   }
@@ -158,17 +177,6 @@ export function attackDefenseScreen(root) {
         pick(Number(tile.dataset.tile));
       }, true);
     }
-    // The shared table accepts four-tile meld details. Add explicit kong labels
-    // here without changing the renderer used by the other modes.
-    for (const opponent of position.opponents) {
-      const groups = felt.querySelectorAll(`[data-seat="${opponent.seat}"] .seat-meld`);
-      opponent.meld_details.forEach((detail, index) => {
-        if (detail.kind === 'kong') groups[index].append(textEl('small', detail.concealed ? '暗槓' : '明槓'));
-      });
-    }
-    felt.querySelectorAll('.hand-kong').forEach((group, index) => {
-      group.append(textEl('small', position.own_kong_details[index].concealed ? '暗槓' : '明槓'));
-    });
     // Preserve the existing colored river marks and name them accessibly.
     felt.querySelectorAll('.river .tile').forEach((tile) => {
       const origin = tile.classList.contains('tsumogiri') ? '摸切' : '手切';
@@ -177,12 +185,14 @@ export function attackDefenseScreen(root) {
     });
     board.append(felt);
     const prompt = phase === 'attack' ? '① 點一張攻擊牌'
-      : phase === 'defense' ? `攻擊牌已選 ${faceText(attackTile)}；② 點一張防守牌`
-        : phase === 'grading' ? '評分中…' : '攻擊、防守已分別評分';
-    const hint = textEl('p', prompt, 'hand-hint');
-    hint.setAttribute('role', 'status');
-    board.append(hint, textEl('p', `你坐${WINDS[position.seat]}家 · 莊家${WINDS[position.dealer_seat]}家 · 金框為摸入牌 · 紅線摸切／藍線手切`, 'hand-hint'));
-    board.append(controls());
+      : phase === 'defense' ? ['攻擊牌已選 ', tileMark(attackTile), '；② 點一張防守牌']
+        : phase === 'grading' ? '評分中…' : null;
+    if (prompt) {
+      const hint = textEl('p', prompt, 'hand-hint');
+      hint.setAttribute('role', 'status');
+      board.append(hint);
+    }
+    board.append(controls(), textEl('p', '牌河：紅線是摸切，藍線是手切', 'table-note'));
     const workspace = textEl('div', '', 'table-workspace');
     workspace.append(board, feedback());
     root.append(workspace);

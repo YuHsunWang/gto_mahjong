@@ -40,23 +40,20 @@ confetti colours. C uses dark panels and light text throughout.
 Minimum contrast ratios across each text token's surfaces (gradient endpoints
 included), recomputed by `tests/check_theme_switch_browser.py`:
 
-| Theme | Body/accent | Rail | Lobby tile/tool text | Verdict/score badges | Actions | Bold result numbers |
+| Theme | Body/accent | Header | Chips | Verdict/score badges | Actions | Result numbers |
 |---|---:|---:|---:|---:|---:|---:|
-| A | 4.53 | 6.57 | 5.83 | 5.24 | 4.67 | 3.16 |
-| B | 4.57 | 6.15 | 6.23 | 5.24 | 4.67 | 3.15 |
-| C | 6.44 | 6.96 | 5.85 | 5.24 | 7.58 | 5.35 |
-| D | 5.52 | 4.75 | 4.76 | 5.24 | 4.67 | 3.77 |
+| A | 4.53 | 10.24 | 9.58 | 5.77 | 10.87 | 5.09 |
+| B | 4.57 | 10.24 | 7.63 | 5.77 | 10.87 | 4.90 |
+| C | 6.44 | 10.24 | 6.96 | 5.77 | 10.87 | 8.44 |
+| D | 5.52 | 10.24 | 6.54 | 5.77 | 10.87 | 4.99 |
 
-Normal text meets 4.5:1; bold result numbers meet 3:1. Decorative SVG pigments
-remain the approved artwork. B uses darker secondary text `#60503e`; C uses
-`#d0ddf0` secondary text and light accent/result text. D's footer ink is
-`#613849` (the original `#673e50` gave 4.33:1 on the pink rail). Its lobby
-lettering uses `#5e70af` / `#bd2c4c`, and tool discs use `#bd2c4c` / `#285d88`,
-so decorative pigments do not become low-contrast interface text.
+All text meets 4.5:1 (figures from round 12). Decorative SVG pigments remain the
+approved artwork. B uses darker secondary text `#60503e`; C uses `#d0ddf0` secondary
+text and light accent/result text.
 Verdict colours remain unchanged; their text and the EV leader/tag-chip
 backgrounds keep dark pigments independently of C's light body ink.
 
-## Lobby game cards — round 5 (2026-11-18)
+## Lobby game cards — round 5 (2026-11-18, artwork replaced by round 12)
 
 The owner selected direction 1 from the completed lobby study in `8d90cbb`.
 Five sparrow cards and two smaller tool cards replace the tile plaques, with
@@ -160,9 +157,7 @@ Rules:
   seeds are a product feature and the browser checks fill it), styled as a
   large number, labelled `這副牌的編號`, plus a `換一副` button that rolls a
   new random seed.
-- `初始連莊數` becomes a − / number / + stepper labelled `已經連莊 N 次`,
-  with the same limits as today. Keep `#tr-streak` on the control that holds
-  the value.
+- There is no control for the dealer streak (round 11).
 - The 底台 toggle stays reachable on this screen (wood header).
 - Primary action keeps its accessible name `開始新局`.
 - A row of 16 face-down tiles (`tileBackEl`) along the bottom of the felt,
@@ -259,3 +254,98 @@ a full-screen rotate prompt. Supported browsers request fullscreen and landscape
 lock from a tap; leaving the table releases both. The coach follows the felt
 below on phones. Only attack-defense retains colored discard-origin bars.
 Opponents' concealed kongs show four backs; own kongs retain two visible faces.
+
+## Drawn tiles — round 10 (2026-12-23)
+
+The owner asked for faces in the manner of the familiar Taiwanese and Japanese
+mahjong games: pleasant to look at first, and drawn rather than spelled out.
+All artwork is original; no game asset is copied. This replaces §4 of
+`docs/frontend-redesign.md`.
+
+- **Faces.** Characters use brush outlines (Yuji Boku, SIL OFL 1.1). Dots are
+  rosettes, bamboo are jointed canes, the one-bamboo keeps its original bird
+  (theme D its sparrow) and the white dragon is a blue frame. Every character is
+  equally wide, and so is every full pattern of a suit. Theme palettes are
+  unchanged.
+- **Body.** The tile never rotates, only its artwork does, so light and
+  thickness agree around the table. Your own hand stands; rivers and melds lie
+  flat.
+- **Tiles are drawn, not spelled.** Running text, buttons, tables and the coach
+  use `tileMark()`, which keeps the name for screen readers. This removes the
+  tile name column from the rail's option list. `tests/test_tile_names.mjs`
+  fails if a lesson spells a tile out.
+- **Quiet markers.** Discard-origin bars sit on the pale side of the tile, clear
+  of the artwork.
+- **Cost.** `tile-faces.js` draws each face once in a hidden sprite; a tile on
+  the page is a few `<use>` references. To change the characters, edit `GLYPHS`
+  in `scripts/gen_tile_faces.py` and rerun it.
+
+## Table layout and information — round 11 (2026-12-24)
+
+The owner asked for better proportions and placement of the opponents' tiles,
+exposed sets at the right hand, no drawn wall, and a screen that carries only
+necessary information. This replaces the seat plates, the wall and the hint
+texts of earlier rounds.
+
+- **One size.** Every tile outside your own hand has the same width, `--tile-w`.
+  `table.js` counts how many tiles the tallest columns need and `style.css`
+  divides the available height by it, so a crowded table shrinks as a whole.
+- **Exposed sets at each owner's right hand.** Yours lie bottom right, the right
+  seat's top right, the facing seat's top left, the left seat's bottom left. A
+  called tile still turns sideways to show who discarded it; the discard number
+  is in the set's tooltip and accessible name.
+- **Rivers surround one centre card.** The card is the table's only label: each
+  seat's wind on its own side, 莊 with its streak, 聽 for a declared hand, the
+  turn and the tiles left. Opponents are seated by seat number, not by the order
+  the server lists them in.
+- **Not drawn.** The wall (it never matched the real count), tile counts, seat
+  scores, and the press-to-reveal details that held them.
+- **One row under the table** says what to do next and holds the buttons. On
+  phones it stands on the empty cloth beside the right river, so a decision never
+  needs scrolling and no tile is covered.
+- **The claimable tile** is ringed in its river; the question names who played it.
+- **Coach rail.** Calls and kongs use the same option rows as discards. A tie is
+  one sentence, and its measured gap stays in `詳細數字`. The deal number moved to
+  `分數是怎麼算的`. Public evidence lists only proven tiles; every other tile stays
+  `無法判定`.
+- **底台 is chosen before play**, in the lobby or on the trainer's setup screen, and
+  holds until you leave. The drills no longer switch it on the table; `分數是怎麼算的`
+  names the one in use.
+- **The dealer streak is not a setting.** A table starts at 0 and `再來一局` carries
+  the streak on. Over 119 discard decisions (400 worlds each, streaks compared in the
+  same worlds) the best discard differed from the streak-0 one in 2.5% at 連1 and 7.6%
+  at 連3, and playing the streak-0 discard cost 0.01 units on average (95% CI -0.01 to
+  0.04 at 連3), so choosing it by hand teaches nothing. It still changes every payment
+  to and from the dealer, and the score uses it.
+
+## Tea-garden classroom and two coaches — round 12 (2026-12-25)
+
+The owner asked for an anime look throughout, with a coach based on Taiwan's yellow
+tit (黃山雀, *Machlolophus holsti*) and a second based on the long-tailed tit. This
+round replaces the lobby artwork of round 5, the sparrow coach, and the page
+surfaces around the felt. The felt, the tiles, the verdict colours and every number
+stay as they were.
+
+- **One room.** The hillside veranda is the backdrop in all four table styles: open
+  in the lobby, dimmed behind every other screen. The header is always night blue
+  with a brass edge. The table style changes the felt, the tiles and the paper.
+- **Two coaches, one choice.** The player picks a coach in the lobby (`mj-coach`,
+  黃山雀 by default). The choice changes her pictures and her lines, never a score;
+  `tests/check_coach_browser.py` grades every mode once, replays the same responses
+  for the other coach and requires the rest of the rail to be identical. Names and
+  lines live only in `js/coach.js`.
+- **She stays off the table.** She appears in the lobby, on the lesson index, beside
+  a verdict and on the result screen, never while a tile is being chosen. An
+  unresolved pick gets the thinking face, so she never praises or scolds a tie.
+- **The commentary stands to the right of the table**, and on phones from 800px wide
+  too once an answer is graded, so the table and its explanation are read together.
+  A long review scrolls inside its own panel. Narrower phones keep it under the table.
+- **The result screen** puts the coach, the winning hand and the next step in one
+  band; the replay below keeps its controls in one row and numbers its timeline.
+- **Motion** is short and never delays input: a card lifts 3px (160ms), her picture
+  and new river marks fade in (140ms, 150ms), the result underline draws (200ms).
+  Reduced-motion settings turn each of them off.
+- **Artwork.** `server/static/assets/anime/` holds original paintings made for this
+  project with an image model: `veranda.webp`, `cassia.webp`, and per coach a lobby
+  pose and six expressions. No game's artwork was copied. One coach's set must stay
+  under 900,000 bytes.

@@ -28,11 +28,12 @@ def fixture(own_melds=False):
     return dict(seat=0, hand=hand, drawn_tile=16 - 3 * len(own), own_river=river(0),
                 own_melds=[m['tiles'] for m in own], own_meld_details=own,
                 own_kong_details=[], wall_remaining=36, turn=16, draws_remaining=9,
-                seat_scores=[0] * 4, opponents=[
-                    dict(seat=seat, river=river(seat * 5), melds=[m['tiles'][:3] for m in details],
-                         meld_details=[m if len(m['tiles']) == 3 else dict(tiles=m['tiles'][:3]) for m in details],
+                is_dealer=False, opponents=[
+                    # As the server sends them: a concealed kong is in kong_details only (#128).
+                    dict(seat=seat, river=river(seat * 5), melds=[m['tiles'][:3] for m in details if not m.get('concealed')],
+                         meld_details=[m if len(m['tiles']) == 3 else dict(tiles=m['tiles'][:3]) for m in details if not m.get('concealed')],
                          kong_details=[dict(m, tile=m['tiles'][0], kind='kong') for m in details if len(m['tiles']) == 4],
-                         hand_count=count, is_dealer=False)
+                         hand_count=count, is_dealer=seat == 2, dealer_streak=2 if seat == 2 else 0, declared=seat == 2)
                     for seat, details, count in [(1, right, 10), (2, top, 13), (3, left, 7)]])
 
 
@@ -45,13 +46,14 @@ CHECK = """() => {
   const felt = rect(document.querySelector('.felt'));
   const sideTiles = [...document.querySelectorAll('.seat--left .meld-slot > .tile, .seat--right .meld-slot > .tile')];
   for (const tile of sideTiles) {
-    if (!inside(rect(tile), felt) || !inside(rect(tile), rect(tile.closest('.seat-band')))) problems.push('clipped side meld');
+    if (!inside(rect(tile), felt)) problems.push('clipped side meld');
   }
   for (const side of ['left','right']) {
     const seat = document.querySelector('.seat--'+side);
     for (const group of seat.querySelectorAll('.seat-meld')) {
       const slots = [...group.querySelectorAll('.meld-slot')].map(rect);
-      if (!slots.every(b => close(b.left, slots[0].left))) problems.push(side+' meld not vertical');
+      // The tiles stand in line along the owner's table edge.
+      if (!slots.every(b => close(b[side], slots[0][side]))) problems.push(side+' meld not vertical');
       for (const slot of group.querySelectorAll('.meld-slot')) {
         const b = rect(slot), called = slot.classList.contains('meld-slot--called');
         if (!slot.classList.contains('meld-slot--stacked') && (called ? b.height <= b.width : b.width <= b.height)) problems.push('called tile orientation');
@@ -69,7 +71,7 @@ CHECK = """() => {
     for (const b of tiles) if (!inside(b,felt)) problems.push(name+' river clipped');
   }
   const stack = document.querySelector('.meld-slot--stacked');
-  if (!stack || stack.children.length !== 2 || !inside(rect(stack.children[0]),rect(stack)) || !inside(rect(stack.children[1]),rect(stack))) problems.push('added kong stack');
+  if (!stack || stack.children.length !== 2) problems.push('added kong stack');
   if (stack) {
     const [a,b] = [...stack.children].map(rect);
     if (a.left < b.right-.5 && b.left < a.right-.5 && a.top < b.bottom-.5 && b.top < a.bottom-.5) problems.push('stacked kong tiles overlap');
@@ -85,10 +87,38 @@ CHECK = """() => {
     const b = rect(tile);
     if (b.left < center.right-.5 && center.left < b.right-.5 && b.top < center.bottom-.5 && center.top < b.bottom-.5) problems.push('river overlaps center');
   }
+  // Every seat lays its exposed sets at its own right hand, clear of its hand.
+  const place = side => {
+    const seat = document.querySelector('.seat--'+side);
+    const tiles = side === 'bottom' ? [...seat.querySelectorAll('.handrow > .tile')] : [...seat.querySelectorAll('.concealed-hand > .tile')];
+    return [tiles.map(rect), [...seat.querySelectorAll('.meld-slot > .tile')].map(rect)];
+  };
+  const rightHand = {bottom: ['right','left',1], left: ['bottom','top',1], top: ['left','right',-1], right: ['top','bottom',-1]};
+  for (const [side, [far, near, sign]] of Object.entries(rightHand)) {
+    const [backs, sets] = place(side);
+    if (!backs.length || (side !== 'bottom' && !sets.length)) problems.push(side+' seat empty');
+    const edge = Math.max(...backs.map(b => sign * b[far]));
+    // Standing side backs overlap by their near side, so allow a third of a tile.
+    if (sets.some(b => sign * b[near] < edge - backs[0].height / 3)) problems.push(side+' sets not at the right hand');
+  }
+  // Nothing is drawn that the server did not send: no wall, no leftover tiles.
+  if ([...document.querySelectorAll('.felt .tile')].some(tile => !tile.closest('.concealed-hand, .meld-slot, .river, .handrow'))) problems.push('tile outside hands, sets and rivers');
+  // One size for every tile that is not in the viewer's hand.
+  const widths = [...document.querySelectorAll('.river > .tile, .meld-slot > .tile, .seat--top .concealed-hand > .tile')].map(rect).map(b => Math.min(b.width, b.height));
+  if (Math.max(...widths) - Math.min(...widths) > 1) problems.push('table tiles differ in size');
+  if (widths[0] >= ownTiles[0].getBoundingClientRect().width) problems.push('own hand must be the largest');
+  // The card names each seat's wind on its own side, the dealer and a declared hand.
+  const winds = Object.fromEntries(['bottom','right','top','left'].map(side => [side, document.querySelector('.seat-wind--'+side)]));
+  const names = Object.values(winds).map(el => el?.getAttribute('aria-label'));
+  if (JSON.stringify(names) !== JSON.stringify(['自家，東家','下家，南家','對家，西家，莊家，連2，報聽','上家，北家'])) problems.push('compass '+names);
+  for (const child of document.querySelector('.center-box').querySelectorAll('.seat-wind > *, .center-stats > *')) {
+    if (!inside(rect(child), center)) problems.push('compass text leaves the card: '+child.textContent);
+  }
   const hand = rect(document.querySelector('.seat--bottom'));
   const rail = rect(document.querySelector('.review-rail'));
   const hit = (a,b) => a.left < b.right-.5 && b.left < a.right-.5 && a.top < b.bottom-.5 && b.top < a.bottom-.5;
-  for (const tile of sideTiles) if (hit(rect(tile),hand) || hit(rect(tile),rail)) problems.push('side meld overlaps hand/coach');
+  const discards = [...document.querySelectorAll('.river > .tile')].map(rect);
+  for (const tile of sideTiles) if (hit(rect(tile),hand) || hit(rect(tile),rail) || discards.some(b => hit(rect(tile),b))) problems.push('side meld overlaps hand/coach/river');
   return problems;
 }"""
 

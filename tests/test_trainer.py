@@ -9,6 +9,7 @@ from taimahjong.trainer import (
     CallOption,
     KongOption,
     TrainerCallDecision,
+    TrainerWinDecision,
     TrainerDecision,
     TrainerKongDecision,
     TrainerOutcome,
@@ -53,7 +54,8 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
 
         monkeypatch.setattr(Random, "shuffle", fixed_wall)
         game = play_trainer(1, human_seat=winner, rules=configured_rules)
-        return next(game)
+        item = next(game)
+        return game.send(True) if isinstance(item, TrainerWinDecision) else item
 
     # The bot discards its draw, allowing seat 1 to win immediately by ron.
     if outcome == "ron":
@@ -71,8 +73,69 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
     assert last.human_won
     payment_legs = 3 if outcome == "tsumo" else 1
     assert last.point_delta == ordinary.point_delta + payment_legs
-    menqing_bonus = 3 * int(menqing_three) if outcome == "tsumo" else 0
-    assert last.point_delta == default.point_delta + menqing_bonus
+    missing_bonus = 3 * int(not menqing_three) if outcome == "tsumo" else 0
+    assert default.point_delta == last.point_delta + missing_bonus
+
+
+def _deal_waiting_hand(monkeypatch, winner, draws):
+    """Give ``winner`` a hand waiting on 2s and stack the wall; nobody declares, bots discard what they draw."""
+    from random import Random
+    from types import SimpleNamespace
+
+    import taimahjong.selfplay as selfplay
+    import taimahjong.trainer as trainer
+    from taimahjong.tiles import parse_tiles
+
+    def tiles_of(text):
+        return [index for index, copies in enumerate(parse_tiles(text)) for _ in range(copies)]
+
+    waiting, scattered = tiles_of("111m456789p34s55789s"), tiles_of("147m147p147s1234567z")
+    hands = [waiting if seat == winner else scattered for seat in range(4)]
+
+    def stacked(_rng, tiles):
+        dealt = [hands[seat][index] for index in range(16) for seat in range(4)]
+        tiles[:] = list(reversed(draws)) + [0] * 14 + list(reversed(dealt))
+
+    monkeypatch.setattr(Random, "shuffle", stacked)
+    # The stacked wall is not a real deck, so skip the checks and advice that count its tiles.
+    monkeypatch.setattr(selfplay, "_assert_conservation", lambda *_: None)
+    monkeypatch.setattr(trainer, "_declaration_advice", lambda *_, **__: SimpleNamespace(should_declare=False))
+    for module in (selfplay, trainer):
+        monkeypatch.setattr(module, "_choose_discard", lambda _seat, drawn, *_, **__: (drawn, False))
+
+
+@pytest.mark.parametrize("winner, tai, name", [(0, 16, "天胡"), (1, 8, "地胡"), (3, 8, "地胡")])
+def test_winning_on_the_first_draw_scores_heavenly_or_earthly(monkeypatch, winner, tai, name):
+    """Owner's ruling (2026-12-24): live hands score 天胡/地胡, on the first draw only."""
+    from taimahjong.selfplay import play_game
+
+    blank, winning = 33, 19  # 7z helps nobody; 2s completes the waiting hand
+    _deal_waiting_hand(monkeypatch, winner, [blank] * winner + [winning] + [blank] * 8)
+    first = next(play_trainer(1, human_seat=winner))
+    items = {label: value for label, value in first.score.items if name in label}
+    assert list(items.values()) == [tai]
+    robot = play_game(1)
+    assert (robot.outcome, robot.winner, robot.value_units) == ("tsumo", winner, first.winner_value)
+
+    _deal_waiting_hand(monkeypatch, winner, [blank] * (winner + 4) + [winning] + [blank] * 8)
+    game = play_trainer(1, human_seat=winner)
+    next(game)
+    second = game.send(blank)
+    assert (second.outcome, second.winner) == ("tsumo", winner)
+    assert second.score.total_tai == first.score.total_tai - tai
+
+
+def test_a_call_or_kong_by_anyone_ends_the_first_draw_window():
+    from taimahjong.selfplay import Player, _is_first_draw
+
+    def table(**changes):
+        return [Player("attack", **(changes if seat == 2 else {})) for seat in range(4)]
+
+    assert _is_first_draw(table(), 1)
+    assert _is_first_draw(table(discards=1), 1)  # another seat's plain discard does not matter
+    assert not _is_first_draw(table(discards=1), 2)
+    assert not _is_first_draw(table(melds=[(0, 0, 0)]), 1)
+    assert not _is_first_draw(table(kongs=[(0, True)]), 1)
 
 
 def _play(seed, pick, call_pick=lambda decision: None):
@@ -483,6 +546,7 @@ def test_call_ev_credits_dealer_tai_for_dealer_seat():
             200,
             base,
             context,
+            next_seat=(decision.discarder + 1) % 4,
         ).net_ev
 
     stripped = replace(
@@ -625,6 +689,148 @@ def test_kong_verdict_is_adaptive_and_deterministic(monkeypatch):
     assert calls == [max(position.shanten, 3), max(position.shanten, 3)]
 
 
+def _kong_position(hand_text, own_melds=(), **changes):
+    from dataclasses import replace
+
+    from taimahjong.selfplay import _cached_shanten
+    from taimahjong.tiles import parse_tiles
+
+    hand = parse_tiles(hand_text)
+    position = next(play_trainer(1)).position
+    fields = dict(
+        hand=hand, own_melds=own_melds, own_kongs=(), public_counts=(0,) * 34,
+        visible_counts=hand, shanten=_cached_shanten(hand, len(own_melds)),
+        wall_remaining=40, draws_remaining=10,
+    )
+    fields.update(changes)
+    return replace(position, **fields)
+
+
+@pytest.mark.parametrize("units", [(3, 1), (5, 2)])
+def test_concealed_kong_ev_settles_a_winning_replacement_with_bloom(monkeypatch, units):
+    """MJ-009: a replacement that completes the hand ends the game as 槓上開花.
+
+    Every other branch is stubbed to zero, so the option EV is exactly the
+    winning share of the unseen pool times the trainer's own settlement.
+    """
+    import taimahjong.trainer as trainer
+    from taimahjong.scoring import ScoringScheme
+    from taimahjong.selfplay import Player, _cached_shanten, _settlement
+
+    scheme = ScoringScheme(*units)
+    position = _kong_position("1111z234567m234p234s5s")
+    monkeypatch.setattr(trainer, "_best_discard_ev", lambda *_args, **_kwargs: 0.0)
+    decision = TrainerKongDecision(position, (KongOption("concealed", 27, 0),))
+
+    hand = list(position.hand)
+    hand[27] = 0
+    players = [Player("attack") for _ in range(4)]
+    players[0].kongs = [(27, True)]
+    expected = 0.0
+    unseen = [4 - copies for copies in position.hand]
+    for tile, copies in enumerate(unseen):
+        completed = list(hand)
+        completed[tile] += 1
+        if copies and _cached_shanten(tuple(completed), 1) == -1:
+            deltas, _ = _settlement(
+                "tsumo", 0, None, players, tuple(completed), tile, 0, scheme,
+                kong_bloom=True, wall_remaining=39,
+            )
+            expected += copies * deltas[0]
+    assert expected > 0
+    actual = trainer._kong_option_ev(decision, decision.options[0], 1, 1, scheme)
+    assert actual == pytest.approx(expected / sum(unseen))
+
+
+def test_open_kong_ev_settles_a_winning_replacement_without_bloom(monkeypatch):
+    import taimahjong.trainer as trainer
+    from taimahjong.selfplay import Player, _cached_shanten, _settlement
+
+    public = tuple(1 if tile == 27 else 0 for tile in range(34))
+    position = _kong_position("111z234567m234p234s5s", public_counts=public)
+    monkeypatch.setattr(trainer, "_best_discard_ev", lambda *_args, **_kwargs: 0.0)
+    option = CallOption("kong", (27,) * 4, (27,) * 3)
+    decision = TrainerCallDecision(position, 27, 3, (option,))
+
+    hand = list(position.hand)
+    hand[27] = 0
+    players = [Player("attack") for _ in range(4)]
+    players[0].kongs = [(27, False)]
+    unseen = [4 - hand[tile] - (4 if tile == 27 else 0) for tile in range(34)]
+    expected = 0.0
+    for tile, copies in enumerate(unseen):
+        completed = list(hand)
+        completed[tile] += 1
+        if copies and _cached_shanten(tuple(completed), 1) == -1:
+            deltas, _ = _settlement("tsumo", 0, None, players, tuple(completed), tile)
+            expected += copies * deltas[0]
+    assert expected > 0
+    assert trainer._open_kong_call_ev(decision, option, 1, 1) == pytest.approx(
+        expected / sum(unseen)
+    )
+
+
+def test_kong_backfill_shortens_the_wall_the_replacement_discard_plays_into(monkeypatch):
+    """一槓一: the kong retires one live tile, which can cost a whole round."""
+    import taimahjong.trainer as trainer
+
+    position = _kong_position("1111z258m258p258s2345z", wall_remaining=12, draws_remaining=3)
+    seen = []
+
+    def traced(played, *_args, **_kwargs):
+        seen.append((played.wall_remaining, played.draws_remaining))
+        return 0.0
+
+    monkeypatch.setattr(trainer, "_best_discard_ev", traced)
+    decision = TrainerKongDecision(position, (KongOption("concealed", 27, 5),))
+    trainer._kong_option_ev(decision, decision.options[0], 1, 1)
+    assert set(seen) == {(11, 2)}
+
+
+def test_kong_after_the_last_live_draw_is_worth_a_drawn_hand():
+    import taimahjong.trainer as trainer
+
+    position = _kong_position("1111z234567m234p234s5s", wall_remaining=0, draws_remaining=0)
+    decision = TrainerKongDecision(position, (KongOption("concealed", 27, 0),))
+    assert trainer._kong_option_ev(decision, decision.options[0], 1, 1) == 0.0
+
+
+@pytest.mark.parametrize("wall_remaining", [40, 0])
+def test_added_kong_ev_prices_being_robbed_before_the_replacement(monkeypatch, wall_remaining):
+    """搶槓 resolves first, even when the wall is empty and the kong would draw."""
+    import taimahjong.trainer as trainer
+
+    position = _kong_position(
+        "1z234567m234p234s5s", own_melds=((27, 27, 27),),
+        public_counts=tuple(3 if tile == 27 else 0 for tile in range(34)),
+        wall_remaining=wall_remaining, draws_remaining=wall_remaining // 4,
+    )
+    monkeypatch.setattr(trainer, "robbed_kong_risk", lambda *_args, **_kwargs: (0.25, -3.0))
+    if wall_remaining:
+        monkeypatch.setattr(trainer, "_replacement_draw_ev", lambda *_args, **_kwargs: 8.0)
+    decision = TrainerKongDecision(position, (KongOption("added", 27, 0),))
+    value = trainer._kong_option_ev(decision, decision.options[0], 1, 1)
+    assert value == (-3.0 + 0.75 * 8.0 if wall_remaining else -3.0)
+
+
+@pytest.mark.parametrize("discarder", [1, 2, 3])
+def test_passing_a_call_resumes_play_after_the_discarder(monkeypatch, discarder):
+    """Declining seat 3's discard gives the human the next draw, not seat 1."""
+    import taimahjong.trainer as trainer
+
+    seen = []
+
+    def traced(*_args, **kwargs):
+        seen.append(kwargs["next_seat"])
+        raise StopIteration
+
+    monkeypatch.setattr(trainer, "evaluate_pass", traced)
+    decision = TrainerCallDecision(_kong_position("111z234567m234p234s5s"), 27, discarder, ())
+    with pytest.raises(StopIteration):
+        trainer._pass_estimate(decision, 1, 1)
+    assert seen == [(discarder + 1) % 4]
+
+
 def test_trainer_ev_preserves_concealed_kong_for_menqing_tai():
     from dataclasses import replace
 
@@ -640,9 +846,9 @@ def test_trainer_ev_preserves_concealed_kong_for_menqing_tai():
 
     # play_trainer(1) seat 0 is the dealer, and _score_value scores as a self-draw,
     # Its concealed East kong now also earns the real seat-wind tai:
-    # 莊家1 + 門清1 + 自摸1 + 東風1 = 4 tai => 底3台1 value 7.
+    # 莊家1 + 門清自摸3 + 東風1 = 5 tai => 底3台1 value 8.
     # Disguising the kong as an exposed meld would lose 門清 and drop this to 6.
-    assert _score_value(hand, win_tile, _score_template(position)) == 7
+    assert _score_value(hand, win_tile, _score_template(position)) == 8
 
 
 def test_human_added_kong_can_be_robbed_and_skip_reaches_discard(monkeypatch):
@@ -816,3 +1022,111 @@ def test_trainer_position_preserves_discards_called_out_of_river():
     assert opponent.discard_count == 6
     assert len(opponent.river) == 4
     assert opponent.view().lookup_turn == 7
+
+
+# --- 過水 (#136) -------------------------------------------------------------
+
+_WAIT_2S = 19  # the waiting hand below wins on 2s or 5s
+_WAIT_5S = 22
+_NEUTRAL = 8  # 9m: completes nothing and offers no call to anyone
+
+
+def _furiten_game(monkeypatch, human_seat, draws, waiting_seats=None, rules=DEFAULT_RULES, declare=False):
+    """A fixed deal: waiting seats hold a 2s/5s wait, bots discard what they draw.
+
+    ``draws`` lists the live draws in turn order from the dealer (seat 0).
+    The wall repeats tiles beyond four copies, so the declaration EV (which
+    samples the unseen tiles) is replaced by a fixed answer.
+    """
+    from random import Random
+    from types import SimpleNamespace
+
+    import taimahjong.trainer as trainer
+    from taimahjong.tiles import parse_tiles
+
+    def tiles_of(text, minus=None):
+        counts = list(parse_tiles(text))
+        if minus is not None:
+            counts[minus] -= 1
+        return [index for index, copies in enumerate(counts) for _ in range(copies)]
+
+    waiting = tiles_of("111m456789p234s55789s", minus=_WAIT_2S)
+    scattered = tiles_of("147m147p147s1234567z")
+    waiting_seats = {human_seat} if waiting_seats is None else waiting_seats
+    hands = [waiting if seat in waiting_seats else scattered for seat in range(4)]
+    live = [_NEUTRAL] * 20 + list(reversed(draws))
+
+    def fixed_wall(_rng, tiles):
+        dealt = [hands[seat][index] for index in range(16) for seat in range(4)]
+        tiles[:] = live + [0] * 14 + list(reversed(dealt))
+
+    monkeypatch.setattr(Random, "shuffle", fixed_wall)
+    monkeypatch.setattr(trainer, "_choose_discard", lambda _seat, drawn, *_, **_kw: (drawn, False))
+    monkeypatch.setattr(trainer, "_declaration_advice", lambda *_a, **_k: SimpleNamespace(should_declare=declare))
+    return play_trainer(1, human_seat=human_seat, rules=rules)
+
+
+def _skip_calls(game, item):
+    while isinstance(item, (TrainerCallDecision, TrainerKongDecision)):
+        item = game.send(None)
+    return item
+
+
+def test_passed_ron_blocks_the_same_tile_until_the_humans_own_discard(monkeypatch):
+    # Seat 0 and seat 1 both discard 2s before the human (seat 2) moves; seat 3
+    # discards 2s after the human's own discard.
+    game = _furiten_game(monkeypatch, 2, [_WAIT_2S, _WAIT_2S, _NEUTRAL, _WAIT_2S])
+    item = next(game)
+    assert isinstance(item, TrainerWinDecision)
+    assert (item.offered_tile, item.discarder) == (_WAIT_2S, 0)
+
+    item = _skip_calls(game, game.send(False))
+    # Seat 1's 2s is 過水: no win offered, the human goes on to draw and discard.
+    assert isinstance(item, TrainerDecision)
+    assert item.position.drawn_tile == _NEUTRAL
+
+    item = _skip_calls(game, game.send(_NEUTRAL))
+    assert isinstance(item, TrainerWinDecision), "own discard must lift 過水"
+    assert item.discarder == 3
+    outcome = game.send(True)
+    assert isinstance(outcome, TrainerOutcome)
+    assert outcome.outcome == "ron" and outcome.human_won and outcome.discarder == 3
+
+
+def test_passed_ron_does_not_block_a_different_winning_tile(monkeypatch):
+    game = _furiten_game(monkeypatch, 2, [_WAIT_2S, _WAIT_5S])
+    item = next(game)
+    assert isinstance(item, TrainerWinDecision)
+    item = _skip_calls(game, game.send(False))
+    assert isinstance(item, TrainerWinDecision)
+    assert (item.offered_tile, item.discarder) == (_WAIT_5S, 1)
+
+
+def test_passed_ron_goes_to_the_next_claimant(monkeypatch):
+    # Seats 1 (human) and 2 both wait on 2s; nearest-claimant ron offers it to
+    # the human first, and a pass hands the win to seat 2.
+    assert DEFAULT_RULES.multi_ron == "nearest"
+    game = _furiten_game(monkeypatch, 1, [_WAIT_2S], waiting_seats={1, 2})
+    item = next(game)
+    assert isinstance(item, TrainerWinDecision)
+    outcome = game.send(False)
+    assert isinstance(outcome, TrainerOutcome)
+    assert outcome.outcome == "ron" and outcome.winner == 2 and not outcome.human_won
+
+
+def test_win_choice_must_be_a_bool(monkeypatch):
+    game = _furiten_game(monkeypatch, 2, [_WAIT_2S])
+    assert isinstance(next(game), TrainerWinDecision)
+    with pytest.raises(ValueError):
+        game.send(None)
+
+
+def test_migi_declared_human_wins_without_a_choice(monkeypatch):
+    # Seat 0 discards 9m, the human (seat 1) draws and discards 9m and
+    # declares; seat 2 then discards 2s.
+    game = _furiten_game(monkeypatch, 1, [_NEUTRAL, _NEUTRAL, _WAIT_2S], declare=True)
+    item = _skip_calls(game, next(game))
+    assert isinstance(item, TrainerDecision)
+    outcome = _skip_calls(game, game.send(_NEUTRAL))
+    assert isinstance(outcome, TrainerOutcome), outcome
+    assert outcome.outcome == "ron" and outcome.human_won and outcome.migi_declared

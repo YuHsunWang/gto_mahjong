@@ -8,7 +8,7 @@ import { lessonsScreen } from './lessons.js';
 import { summary, hasLegacyStats } from './stats.js';
 import { tileEl } from './tiles.js';
 import { schemeToggle } from './scheme.js';
-import { modeCard, toolCard } from './lobby.js';
+import { modeCard, teacherEl, toolCard } from './lobby.js';
 
 const app = document.getElementById('app');
 
@@ -96,9 +96,8 @@ function homeScreen(root) {
   modes.append(tools);
   lobby.append(heading, modes);
 
-  const foot = document.createElement('footer');
-  foot.className = 'shell-foot';
   const details = document.createElement('details');
+  details.className = 'lobby-method';
   const summaryEl = document.createElement('summary');
   summaryEl.textContent = '分數是怎麼算的';
   const footnote = document.createElement('p');
@@ -111,8 +110,12 @@ function homeScreen(root) {
     + '本桌無花牌（花牌建模為獨立的未來里程碑）。'
     + (legacyStats ? ' 舊版未標底台的統計已保留為舊紀錄，未併入目前方案。' : '');
   details.append(summaryEl, footnote);
-  foot.append(details);
-  root.append(bar, lobby, foot);
+  lobby.append(details);
+
+  const hall = document.createElement('div');
+  hall.className = 'hall';
+  hall.append(teacherEl(), lobby);
+  root.append(bar, hall);
 }
 
 const ROUTES = {

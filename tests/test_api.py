@@ -17,6 +17,9 @@ def fast_budgets(monkeypatch):
     monkeypatch.setattr("taimahjong.quiz.EV_SIMS", 2)
     monkeypatch.setattr("taimahjong.quiz.REFINE_SIMS", 3)
     monkeypatch.setattr("taimahjong.quiz.ESCALATE_SIMS", 4)
+    # A background precompute could outlive this test's budgets and refill the
+    # caches below; tests/test_trainer_precompute.py covers it instead.
+    monkeypatch.setattr(api, "_PRECOMPUTER", None)
     # The lru caches would otherwise leak results computed under other budgets
     # into (or out of) this module's tiny-budget runs.
     from taimahjong import quiz
@@ -546,7 +549,7 @@ def test_score_endpoint_matches_engine(client):
 def test_score_known_four_tai_hand_uses_requested_preset(client, scheme, expected):
     response = client.post("/api/score", json={
         "hand": "22z",
-        "melds": "123m;456p;789s;111z;555z",
+        "melds": "123m;456p;789s;555z;666z",
         "win_tile": "2z",
         "scheme": scheme,
     })
@@ -629,8 +632,8 @@ def test_static_spa_is_served_at_root(client):
 @pytest.mark.parametrize('self_draw, name', [(True, '海底撈月'), (False, '河底撈魚')])
 def test_score_endpoint_last_tile_and_menqing_option(client, self_draw, name):
     payload = {'hand': '111m456789p234s55789s', 'win_tile': '2s', 'self_draw': self_draw}
-    ordinary = client.post('/api/score', json=payload).json()
-    response = client.post('/api/score', json={**payload, 'last_tile': True, 'menqing_self_draw_three': True})
+    ordinary = client.post('/api/score', json={**payload, 'menqing_self_draw_three': False}).json()
+    response = client.post('/api/score', json={**payload, 'last_tile': True})
     assert response.status_code == 200
     last = response.json()
     assert any(name in item['name'] and item['tai'] == 1 for item in last['items'])
@@ -745,6 +748,43 @@ def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monke
     assert feedback["ranking_state"] == ("marginal" if kind == "call" else "uncertain")
     assert feedback["ranking_uncertain"] is True
     assert feedback["indistinguishable_indices"] == [None, 0]
+
+
+@pytest.mark.parametrize("option,took", [(0, True), (None, False)])
+def test_trainer_win_choice_is_sent_through_and_never_graded(client, option, took):
+    """胡／過 (#136) reaches the engine as a bool and leaves the scorecard alone."""
+    from taimahjong import trainer
+    from taimahjong.analysis import AnalysisContext
+
+    position = next(trainer.play_trainer(1)).position
+    decision = trainer.TrainerWinDecision(position, 0, 1)
+    sent = []
+
+    def game():
+        sent.append((yield decision))
+        yield trainer.TrainerDecision(position)
+
+    generator = game()
+    assert next(generator) is decision
+    session = api._TrainerSession(1, 0, 0, generator, decision, AnalysisContext())
+    api._store_session("win-choice", session)
+    payload = client.get("/api/trainer/win-choice").json()
+    assert payload["decision"]["type"] == "win"
+    assert (payload["decision"]["offered_tile"], payload["decision"]["discarder"]) == (0, 1)
+
+    wrong = client.post("/api/trainer/win-choice/act", json={"step": 0, "action": "call", "option": None})
+    assert wrong.status_code == 422
+    bad = client.post("/api/trainer/win-choice/act", json={"step": 0, "action": "win", "option": 1})
+    assert bad.status_code == 422
+
+    response = client.post("/api/trainer/win-choice/act", json={"step": 0, "action": "win", "option": option})
+    assert response.status_code == 200
+    body = response.json()
+    assert sent == [took]
+    assert body["feedback"] is None
+    assert body["scorecard"] == {"decisions": 0, "best": 0, "loss": 0.0}
+    assert body["step"] == 1
+    assert body["decision"]["type"] == "discard"
 
 
 @pytest.mark.parametrize("discard_count,status", [(6, 200), (3, 422)])

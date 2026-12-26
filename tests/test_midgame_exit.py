@@ -41,7 +41,9 @@ def test_legacy_corpus_golden_output():
     data = [case_document(case) for case in build_corpus(6, 1)]
     # Compare the historical game state without the additive display metadata.
     # Full kong metadata is checked independently in test_meld_provenance.
+    # The default for 門清自摸 became 3 tai on 2026-12-24; it is recorded here but moves no payoff.
     for case in data:
+        case["state"]["rules"]["menqing_self_draw_three"] = False
         for player in case["state"]["players"]:
             for kong in player["kongs"]:
                 if isinstance(kong, dict):

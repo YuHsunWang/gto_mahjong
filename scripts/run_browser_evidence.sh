@@ -65,6 +65,7 @@ run_check deal_setup tests/check_deal_setup_browser.py
 run_check theme_switch tests/check_theme_switch_browser.py
 run_check coach tests/check_coach_browser.py
 run_check lessons tests/check_lessons_browser.py
+run_check win_choice tests/check_win_choice_browser.py
 
 # Checks that expect a running server share one.
 "$PY" -m uvicorn server.api:app --host 127.0.0.1 --port "$SHARED_PORT" \
@@ -84,7 +85,6 @@ done
 
 run_check hand_review tests/check_hand_review_browser.py --port "$SHARED_PORT" --shots "$OUT/hand-review"
 run_check side_seats tests/check_side_seats_browser.py --port "$SHARED_PORT" --shots "$OUT/side-seats"
-run_check opp_info_press tests/check_opp_info_press_browser.py --port "$SHARED_PORT"
 
 # Collect screenshots written to fixed locations by the scripts themselves.
 mkdir -p "$OUT/shots"
