@@ -5,7 +5,7 @@ import { feltEl, computingEl } from './table.js';
 import { joined, tileMark } from './tiles.js';
 import { railDetailsEl } from './feedback.js';
 import { record, summary } from './stats.js';
-import { withCoach } from './sparrow-coach.js';
+import { withCoach } from './coach.js';
 
 const MODE = 'attack-defense';
 const STATS_SCHEME = 'drill'; // No payout-dependent grading in this mode.
@@ -109,9 +109,9 @@ export function attackDefenseScreen(root) {
     const stats = summary(MODE, STATS_SCHEME);
     const score = stats.qualityScore === null ? '' : `，正確率 ${stats.qualityScore}%`;
     const statistics = railDetailsEl('這次練習的統計', textEl('p', `已答 ${stats.decisions} 次選牌${score}。`));
-    rail.append(textEl('h2', result ? '作答結果' : '攻守各選一張'));
     if (!result) {
       rail.append(
+        textEl('h2', '攻守各選一張'),
         textEl('p', '先選攻擊牌，再選防守牌，可以是同一張。'),
         railDetailsEl('怎樣算對',
           textEl('p', '攻擊：先比向聽數，再比進張數。'),
@@ -120,11 +120,17 @@ export function attackDefenseScreen(root) {
       );
       return rail;
     }
+    // One face for the pair of answers: both right, one right, none right.
+    const verdict = ['mistake', 'inaccuracy', 'best'][result.attack.correct + result.defense.correct];
+    const headline = textEl('div', textEl('h2', '作答結果', 'text'), 'verdict-body');
+    const current = textEl('div', withCoach(textEl('div', headline, `verdict verdict--seal ${verdict}`), verdict, headline), 'current-decision');
+    rail.classList.add('graded');
+    rail.append(current);
     for (const [key, label] of [['attack', '攻擊牌'], ['defense', '防守牌']]) {
       const tap = result[key];
       const line = [`${tap.correct ? '✓' : '✗'} ${label}：`, tileMark(tap.tile)];
       if (!tap.correct) line.push('；正確牌：', ...tileList(tap.correct_tiles));
-      rail.append(withCoach(textEl('p', line), tap.correct ? 'best' : 'mistake'));
+      rail.append(textEl('p', line));
     }
     rail.append(
       textEl('p', `攻擊進張數：你選的 ${result.attack.ukeire} 張／最佳攻擊牌 ${result.attack.best_ukeire} 張`),
@@ -134,7 +140,7 @@ export function attackDefenseScreen(root) {
       rail.append(textEl('p', ['這張攻守都對：', ...tileList(result.shared_tiles)]));
     }
     rail.append(
-      withCoach(textEl('h3', result.recommendation.verdict)),
+      textEl('h3', result.recommendation.verdict),
       textEl('p', ['這個局面建議打：', tileMark(result.recommendation.tile)]),
       statistics,
       railDetailsEl('分數是怎麼算的',

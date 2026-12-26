@@ -67,7 +67,6 @@ READ_BADGES = """() => {
     tile: Number(tile.dataset.tile),
     text: tile.querySelector('.tile-score').textContent,
     band: [...tile.querySelector('.tile-score').classList].find(name => name.startsWith('q-')),
-    mine: Boolean(tile.querySelector('.tile-mine')),
     cut: tile.classList.contains('cut'),
   }));
 }"""
@@ -157,8 +156,7 @@ def assert_badges(page, grade, chosen, scheme, shots, name):
     shown = page.evaluate(READ_BADGES)
     assert {item["tile"]: (item["text"], item["band"]) for item in shown} == expected, (shown, expected)
     assert len(shown) == len(expected), f"one badge per evaluated tile, got {shown}"
-    assert [item["tile"] for item in shown if item["mine"]] == [chosen], shown
-    assert all(item["cut"] for item in shown if item["mine"]), shown
+    assert [item["tile"] for item in shown if item["cut"]] == [chosen], shown
     assert_rail(page, grade, chosen, expected)
     for width, height in VIEWPORTS:
         page.set_viewport_size({"width": width, "height": height})

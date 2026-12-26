@@ -5,6 +5,7 @@
 import { get, post, showError } from './api.js';
 import { joined, parseCompact, tileEl, tileMark, tileProse } from './tiles.js';
 import { computingEl } from './table.js';
+import { coachLineEl, portraitEl } from './coach.js';
 
 function lessonCard(lesson, onOpen) {
   const card = document.createElement('button');
@@ -118,20 +119,22 @@ function lessonScreen(root, lesson, backToList) {
   const heading = document.createElement('h1');
   heading.textContent = lesson.title;
   bar.append(back, heading);
-  root.append(bar);
+  const sheet = document.createElement('section');
+  sheet.className = 'sheet';
+  root.append(bar, sheet);
 
-  root.append(tileRow(lesson.hand));
+  sheet.append(tileRow(lesson.hand));
   if (lesson.kind === 'danger') {
     if (lesson.own_melds?.length) {
       const melds = document.createElement('div');
       melds.className = 'note';
       melds.textContent = '你的副露';
-      root.append(melds, tileRow(lesson.own_melds.join(''), { size: 'sm' }));
+      sheet.append(melds, tileRow(lesson.own_melds.join(''), { size: 'sm' }));
     }
     const context = document.createElement('div');
     context.className = 'note';
     context.textContent = `牌牆剩 ${lesson.wall_remaining} 張；你是${['東', '南', '西', '北'][lesson.seat]}家。牌河依出牌順序排列。`;
-    root.append(context);
+    sheet.append(context);
     const rivers = [{ seat: lesson.seat, river: lesson.own_river }, ...lesson.opponents];
     rivers.forEach((opponent) => {
       const river = document.createElement('section');
@@ -141,29 +144,29 @@ function lessonScreen(root, lesson, backToList) {
       label.textContent = opponent.seat === lesson.seat ? '你的牌河'
         : `對手 ${opponent.seat}：${opponent.declared_at == null ? '未報聽' : `已報聽（第 ${opponent.declared_at + 1} 張棄牌）`}`;
       river.append(label, tileRow(opponent.river, { size: 'sm', classes: 'lesson-tiles--river' }));
-      root.append(river);
+      sheet.append(river);
     });
   }
 
   const question = document.createElement('div');
   question.className = 'lesson-question';
   question.append(...tileProse(lesson.question));
-  root.append(question);
+  sheet.append(question);
 
   const answer = document.createElement('div');
   answer.className = 'lesson-answer';
   answer.append(...tileProse(lesson.answer));
-  root.append(answer);
+  sheet.append(answer);
 
   if (lesson.kind !== 'danger') {
     const table = document.createElement('div');
-    root.append(table);
+    sheet.append(table);
     corroborate(lesson, table);
 
     const caption = document.createElement('div');
     caption.className = 'note';
     caption.textContent = '進張 = 目前還沒被看到、能讓向聽數前進的牌張數（純牌效，未計台數與危險）。';
-    root.append(caption);
+    sheet.append(caption);
   }
 
   const points = document.createElement('div');
@@ -176,7 +179,7 @@ function lessonScreen(root, lesson, backToList) {
     p.append(number, ...tileProse(text));
     points.append(p);
   });
-  root.append(points);
+  sheet.append(points);
 }
 
 export async function lessonsScreen(root, lessonId = null) {
@@ -204,19 +207,26 @@ export async function lessonsScreen(root, lessonId = null) {
     const heading = document.createElement('h1');
     heading.textContent = '教學';
     bar.append(back, heading);
-    root.append(bar);
+    const sheet = document.createElement('section');
+    sheet.className = 'sheet';
+    root.append(bar, sheet);
 
-    const intro = document.createElement('div');
+    const welcome = document.createElement('div');
+    welcome.className = 'lessons-welcome';
+    const intro = document.createElement('p');
     intro.className = 'note';
     intro.textContent = '幾個基本牌效與攻守觀念；牌效題用進張數佐證，攻守題搭配對手牌河說明。看完可到「單手」練習實戰同類局面。';
-    root.append(intro);
+    const words = document.createElement('div');
+    words.append(coachLineEl('lessons'), intro);
+    welcome.append(portraitEl('greeting'), words);
+    sheet.append(welcome);
 
     const list = document.createElement('div');
     list.className = 'cards';
     lessons.forEach((lesson) => list.append(lessonCard(lesson, (l) => {
       window.location.hash = `#/lessons/${l.id}`;
     })));
-    root.append(list);
+    sheet.append(list);
   }
   const lesson = lessons.find((item) => item.id === lessonId);
   if (lesson) {
