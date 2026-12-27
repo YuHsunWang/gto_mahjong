@@ -15,7 +15,7 @@ from scripts.check_phone_layout import ROOT, start_trainer, wait_for_server
 SHOTS = ROOT / ".shots"
 COACHES = ("yellow-tit", "long-tailed-tit")
 VIEWPORTS = ((1280, 900), (844, 390), (667, 375))
-# The set one player downloads: a lobby pose and six expressions.
+# The set one player downloads: the layered lobby pose and six expressions.
 SET_BUDGET = 900_000
 
 COMPONENTS = """async () => {
@@ -155,6 +155,32 @@ def check_mode(browser, url, mode):
     print(f"{mode}: PASS ({face}; same feedback for both coaches; 24 theme/viewport views)", flush=True)
 
 
+def check_pose(pose, coach):
+    """Every layer has loaded; an unloaded one leaves a hole in her."""
+    pose.wait_for()
+    assert pose.count() == 1 and pose.get_attribute("data-coach") == coach
+    assert pose.locator("img").evaluate_all("imgs => imgs.length > 8 && imgs.every(img => img.naturalWidth > 0)")
+
+
+def check_motion(browser, url):
+    """She moves by default, and stands still with open eyes when motion is reduced."""
+    running = """el => el.getAnimations({subtree: true}).filter(a => a.playState === 'running').length"""
+    for preference in ("no-preference", "reduce"):
+        page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion=preference)
+        try:
+            page.goto(url)
+            pose = page.locator(".teacher > .coach-pose.ready")
+            check_pose(pose, "yellow-tit")
+            page.wait_for_timeout(300)
+            moving = pose.evaluate(running)
+            assert (moving > 8) if preference == "no-preference" else (moving == 0), (preference, moving)
+            if preference == "reduce":
+                assert pose.locator('[data-layer="eyes-closed"]').evaluate("el => getComputedStyle(el).opacity") == "0"
+        finally:
+            page.close()
+    print("Motion: PASS (layers sway; reduced motion stands still, eyes open)", flush=True)
+
+
 def check_picker(browser, url):
     """The lobby choice is a real radio group, survives a reload, and never needs storage."""
     context = browser.new_context(viewport={"width": 1280, "height": 900})
@@ -165,14 +191,14 @@ def check_picker(browser, url):
         opener.click()
         group = page.get_by_role("group", name="選一位教練")
         first, second = (group.get_by_role("radio", name=name) for name in ("黃山雀", "長尾山雀"))
-        pose = page.locator(".teacher > .coach-portrait")
+        pose = page.locator(".teacher > .coach-pose.ready")
         assert first.is_checked()
         first.focus()
         line = page.locator(".teacher .coach-line")
         before = line.text_content()
         page.keyboard.press("ArrowRight")
         assert second.is_checked()
-        assert pose.get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
+        check_pose(pose, "long-tailed-tit")
         assert line.text_content() != before
         assert second.evaluate(
             "el => parseFloat(getComputedStyle(el.closest('label')).outlineWidth) >= 2"), "no focus ring"
@@ -181,7 +207,7 @@ def check_picker(browser, url):
         page.reload()
         opener.click()
         assert second.is_checked()
-        assert pose.get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
+        check_pose(pose, "long-tailed-tit")
         page.goto(url + "/#/lessons")
         greeting = page.locator(".lessons-welcome .coach-portrait")
         assert greeting.get_attribute("src") == "assets/anime/long-tailed-tit/greeting.webp"
@@ -199,7 +225,7 @@ def check_picker(browser, url):
         blocked.get_by_role("button", name="換教練", exact=True).click()
         assert blocked.get_by_role("radio", name="黃山雀").is_checked()
         blocked.locator(".coach-picker label").nth(1).click()
-        assert blocked.locator(".teacher > .coach-portrait").get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
+        check_pose(blocked.locator(".teacher > .coach-pose.ready"), "long-tailed-tit")
         assert not errors, errors
         print("Picker: PASS (keyboard, reload, lessons, unknown id, blocked storage)", flush=True)
     finally:
@@ -207,10 +233,10 @@ def check_picker(browser, url):
 
 
 def check_assets():
-    faces = {"coach", "greeting", "best", "good", "inaccuracy", "mistake", "thinking"}
+    faces = {"greeting", "best", "good", "inaccuracy", "mistake", "thinking"}
     for coach in COACHES:
-        files = list((ROOT / "server/static/assets/anime" / coach).glob("*.webp"))
-        assert {path.stem for path in files} == faces, (coach, files)
+        files = list((ROOT / "server/static/assets/anime" / coach).rglob("*.webp"))
+        assert {path.stem for path in files if path.parent.name == coach} == faces, (coach, files)
         size = sum(path.stat().st_size for path in files)
         assert size <= SET_BUDGET, (coach, size)
         print(f"Assets {coach}: PASS ({size:,} bytes)", flush=True)
@@ -234,6 +260,7 @@ def main():
                 print(f"Components: PASS ({page.evaluate(COMPONENTS)} verdict/coach cases)", flush=True)
                 page.close()
                 check_picker(browser, url)
+                check_motion(browser, url)
                 for mode in ("quiz", "trainer", "attack-defense", "endgame"):
                     check_mode(browser, url, mode)
             finally:
