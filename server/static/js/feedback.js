@@ -355,11 +355,7 @@ function qualityRow(label, count, className) {
   return row;
 }
 
-export function qualitySummaryEl(session, metadata, {
-  primaryLabel = '已完成局數',
-  primaryValue = session.hands,
-  showHandLoss = true,
-} = {}) {
+export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) {
   const section = document.createElement('div');
   section.className = 'quality-summary';
   const headline = document.createElement('div');
@@ -373,7 +369,10 @@ export function qualitySummaryEl(session, metadata, {
   score.append(value, label);
   const minis = document.createElement('div');
   minis.className = 'quality-minis';
-  [[primaryLabel === 'Questions' ? '題數' : primaryLabel, primaryValue], ['決策次數', session.decisions]].forEach(([name, amount]) => {
+  const amounts = playsHands
+    ? [['已完成局數', session.hands], ['決策次數', session.decisions]]
+    : [['作答次數', session.decisions]];
+  amounts.forEach(([name, amount]) => {
     const card = document.createElement('div');
     const strong = document.createElement('strong');
     strong.textContent = String(amount);
@@ -416,13 +415,13 @@ export function qualitySummaryEl(session, metadata, {
   if (session.legacy) note.textContent += ` ${session.legacy} 筆舊紀錄缺少完整分類。`;
   section.append(note);
 
-  if (showHandLoss) {
+  if (playsHands) {
     const loss = document.createElement('div');
     loss.className = 'loss-card';
     const lossValue = document.createElement('strong');
     lossValue.textContent = session.avgLossPerHand === null ? '—' : fixed(session.avgLossPerHand);
     const lossText = document.createElement('span');
-    lossText.textContent = session.hands
+    lossText.textContent = session.avgLossPerHand !== null
       ? `每局平均預期淨得分損失 · ${metadata?.scheme?.id || '目前方案'}`
       : '完成一局練習後顯示每局平均預期淨得分損失';
     loss.append(lossValue, lossText);
@@ -618,9 +617,7 @@ export function reviewRailEl({
   answers = null, // a call's or kong's choices, best first: { index, ev, label() }
   seed = null,
   metadata = null,
-  primaryLabel = '已完成局數',
-  primaryValue = session.hands,
-  showHandLoss = true,
+  playsHands = true,
 } = {}) {
   const rail = document.createElement('aside');
   rail.className = `review-rail${grade ? ' graded' : ''}`;
@@ -687,9 +684,7 @@ export function reviewRailEl({
     scope.push(deal);
   }
   folds.append(
-    railDetailsEl('這次練習的統計', qualitySummaryEl(session, metadata, {
-      primaryLabel, primaryValue, showHandLoss,
-    })),
+    railDetailsEl('這次練習的統計', qualitySummaryEl(session, metadata, { playsHands })),
     railDetailsEl('分數是怎麼算的', ...scope),
   );
   rail.append(folds);

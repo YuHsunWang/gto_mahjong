@@ -1,5 +1,5 @@
 // Production trainer/API/table/evidence modules; only DOM/storage and HTTP are faked.
-// Run: node --experimental-default-type=module --test tests/test_trainer_resync.mjs
+// Run: node --test tests/test_trainer_resync.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -185,4 +185,47 @@ test('hand replay explanation keeps the historical board and evidence rather tha
   assert.match(root.querySelector('.current-decision').textContent, /第 1 手/);
   clickText(root, '‹ 回結果');
   assert.ok(root.querySelector('.outcome'));
+});
+
+test('a discard offer names each call by what it does, 大明槓 included', async () => {
+  const offer = { ...before, type: 'call', offered_tile: 0, discarder: 1, options: [
+    { kind: 'kong', meld: [0, 0, 0, 0], consumed: [0, 0, 0] },
+    { kind: 'pon', meld: [0, 0, 0], consumed: [0, 0] },
+    { kind: 'chi', meld: [0, 1, 2], consumed: [1, 2] },
+  ] };
+  const { root } = setup([{ status: 200, body: payload(1, offer) }]);
+  await settle();
+  const names = root.querySelectorAll('.call-btn').map(b => b.children[0]?.textContent || b.textContent);
+  assert.deepEqual(names.slice(0, 3), ['大明槓', '碰', '吃']);
+});
+
+test('the average loss per hand leaves out a hand that was never finished', async () => {
+  const lossy = { ...grade, verdict: 'mistake', ev_loss: 2 };
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, outcome, { feedback: lossy, scorecard: { decisions: 1 } }) },
+  ]);
+  // Decisions of an earlier hand the player walked away from.
+  const { record, summary } = await import('../server/static/js/stats.js');
+  record('trainer', { ...lossy, ev_loss: 9 }, '3-1');
+  await settle(); discard(root); await settle();
+  assert.equal(summary('trainer', '3-1').loss, 11);
+  assert.equal(summary('trainer', '3-1').hands, 1);
+  assert.equal(summary('trainer', '3-1').avgLossPerHand, 2);
+});
+
+test('a hand with a decision this tab never saw stays out of the average loss', async () => {
+  const lossy = { ...grade, verdict: 'mistake', ev_loss: 1 };
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, after, { feedback: lossy, scorecard: { decisions: 1 } }) },
+    { status: 409, body: { detail: 'stale step' } }, // another tab played on to the end
+    { status: 200, body: payload(9, outcome, { scorecard: { decisions: 5 } }) },
+  ]);
+  await settle(); discard(root); await settle();
+  clickText(root, '下一手 ▶');
+  discard(root); await settle();
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(summary('trainer', '3-1').hands, 1);
+  assert.equal(summary('trainer', '3-1').avgLossPerHand, null, 'a partial loss must not pass for the whole hand');
 });
