@@ -2,23 +2,13 @@
 // numbered deal. Chosen in the lobby settings, read when 開桌 starts a hand.
 
 import { randomSeed } from './api.js';
+import { read, write } from './storage.js';
 
 const DEALER_KEY = 'mj-dealer';
 const SEED_KEY = 'mj-next-seed'; // sessionStorage: one deal, then random again
 
 // Play order from you, counter-clockwise.
 const SEATS = ['你', '下家', '對家', '上家'];
-
-function read(store, key) {
-  try { return window[store].getItem(key); } catch (_) { return null; }
-}
-
-function write(store, key, value) {
-  try {
-    if (value === '') window[store].removeItem(key);
-    else window[store].setItem(key, value);
-  } catch (_) { /* a blocked store deals the default table */ }
-}
 
 function currentDealer() {
   const stored = Number(read('localStorage', DEALER_KEY));

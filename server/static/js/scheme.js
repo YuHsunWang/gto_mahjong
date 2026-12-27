@@ -2,6 +2,8 @@
 // scheme, so switching can change the recommended play (the teaching point).
 // Persisted in localStorage; default 底3台1 (the house default the engine uses).
 
+import { read, write } from './storage.js';
+
 const KEY = 'mj-scheme';
 
 export const SCHEMES = {
@@ -10,13 +12,13 @@ export const SCHEMES = {
 };
 
 export function currentScheme() {
-  const stored = localStorage.getItem(KEY);
+  const stored = read('localStorage', KEY);
   const legacy = stored === '3/1' ? '3-1' : stored === '5/2' ? '5-2' : stored;
   return SCHEMES[legacy] || SCHEMES['3-1'];
 }
 
 export function setScheme(key) {
-  if (SCHEMES[key]) localStorage.setItem(KEY, key);
+  if (SCHEMES[key]) write('localStorage', KEY, key);
 }
 
 // Spread into a grade/act/ev-rank request body.

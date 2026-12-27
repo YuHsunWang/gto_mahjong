@@ -13,6 +13,7 @@ import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js'
 import { reviewRailEl, TIE_LABEL, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeParams } from './scheme.js';
+import { read, write } from './storage.js';
 
 const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
@@ -119,7 +120,7 @@ export function trainerScreen(root) {
         seed, human_seat: humanSeat, dealer_streak: dealerStreak, ...schemeParams(),
       });
       if (left) return false;
-      sessionStorage.setItem(SESSION_KEY, state.session_id);
+      write('sessionStorage', SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
     } catch (error) {
@@ -144,7 +145,7 @@ export function trainerScreen(root) {
   }
 
   async function resume() {
-    const sessionId = sessionStorage.getItem(SESSION_KEY);
+    const sessionId = read('sessionStorage', SESSION_KEY);
     if (!sessionId) {
       await openTable();
       return;
@@ -162,7 +163,7 @@ export function trainerScreen(root) {
     } catch (error) {
       if (left) return;
       if (error.status === 404) { // the server no longer has this hand
-        sessionStorage.removeItem(SESSION_KEY);
+        write('sessionStorage', SESSION_KEY, '');
         await openTable();
         return;
       }
@@ -611,7 +612,7 @@ export function trainerScreen(root) {
     quit.className = 'btn';
     quit.textContent = '結束';
     quit.addEventListener('click', () => {
-      sessionStorage.removeItem(SESSION_KEY);
+      write('sessionStorage', SESSION_KEY, '');
       window.location.hash = '#/';
     });
     controls.append(again, quit);

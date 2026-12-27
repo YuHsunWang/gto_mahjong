@@ -3,7 +3,8 @@
 Run: PYTHONPATH=. python tests/check_win_choice_browser.py
 Seed 42 reaches a ron on the dealer's 7th choice with the discards below. The
 sessions are advanced in-process (grading every discard over HTTP takes
-minutes), then the page resumes each one at the ron choice.
+minutes), then the page resumes each one at the ron choice. Seed 46 reaches an
+offered 大明槓 the same way: the widest rows the review rail has to hold.
 """
 
 import threading
@@ -14,12 +15,15 @@ from playwright.sync_api import sync_playwright
 
 from scripts.check_phone_layout import ROOT
 from server import api
+from taimahjong import quiz
 from taimahjong.analysis import AnalysisContext
-from taimahjong.trainer import TrainerDecision, TrainerWinDecision, play_trainer
+from taimahjong.trainer import TrainerCallDecision, TrainerDecision, TrainerWinDecision, play_trainer
 
 SEED = 42
 DISCARDS = (11, 14, 27, 29)  # calls are passed
+KONG_SEED = 46  # discarding every drawn tile
 VIEWPORTS = ((1280, 900), (844, 390))
+PHONES = ((844, 390), (932, 430), (667, 375))
 PORT = 8776
 SHOTS = ROOT / ".shots"
 
@@ -30,6 +34,50 @@ def store_session(session_id):
     while not isinstance(item, TrainerWinDecision):
         item = generator.send(discards.pop(0) if isinstance(item, TrainerDecision) else None)
     api._store_session(session_id, api._TrainerSession(SEED, 0, 0, generator, item, AnalysisContext()))
+
+
+def store_kong_session(session_id):
+    generator = play_trainer(KONG_SEED)
+    item = next(generator)
+    while not (isinstance(item, TrainerCallDecision) and any(option.kind == "kong" for option in item.options)):
+        item = generator.send(item.position.drawn_tile if isinstance(item, TrainerDecision) else None)
+    api._store_session(session_id, api._TrainerSession(KONG_SEED, 0, 0, generator, item, AnalysisContext()))
+
+
+# Rows whose own text or tiles reach past their inner edge, or past the rail.
+ROW_PROBLEMS = """() => {
+  const rail = document.querySelector('.review-rail').getBoundingClientRect();
+  return [...document.querySelectorAll('.review-rail .option-row')].flatMap((row) => {
+    const edge = Math.min(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight), rail.right);
+    return [...row.children].filter((part) => part.getBoundingClientRect().right > edge + .5)
+      .map((part) => `${row.textContent}: ${part.className} +${(part.getBoundingClientRect().right - edge).toFixed(1)}px`);
+  });
+}"""
+
+
+def check_kong_rows(browser, url):
+    # Only the rows' width is checked, and a full 大明槓 grade takes minutes.
+    quiz.EV_SIMS = quiz.REFINE_SIMS = quiz.ESCALATE_SIMS = 2
+    session_id = "kong-rows"
+    store_kong_session(session_id)
+    page = browser.new_page(viewport={"width": 844, "height": 390})
+    try:
+        page.goto(url + "/#/lobby")
+        page.evaluate("sid => sessionStorage.setItem('mj-trainer-sid', sid)", session_id)
+        page.goto(url + "/#/trainer")
+        page.reload()
+        page.locator(".callbar").wait_for(timeout=60000)
+        page.get_by_role("button", name="過", exact=True).click()
+        page.locator(".review-rail .option-row").first.wait_for(timeout=180000)
+        assert "大明槓" in page.locator(".review-rail .option-list").inner_text()
+        for width, height in PHONES:
+            page.set_viewport_size({"width": width, "height": height})
+            problems = page.evaluate(ROW_PROBLEMS)
+            page.screenshot(path=str(SHOTS / f"kong-rows-{width}.png"))
+            assert not problems, (width, height, problems)
+        print("大明槓 rows: PASS (inside the review rail on phones)", flush=True)
+    finally:
+        page.close()
 
 
 def check(browser, url, take, width, height):
@@ -55,6 +103,7 @@ def check(browser, url, take, width, height):
         for button in (win, page.get_by_role("button", name="過", exact=True)):
             box = button.bounding_box()
             assert box and 0 <= box["x"] and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, box
+            assert box["width"] >= 44 and box["height"] >= 44, f"too small to tap: {box}"
         page.screenshot(path=str(SHOTS / f"win-choice-{width}.png"), full_page=True)
         if take:
             win.click()
@@ -112,6 +161,7 @@ def main():
                     for width, height in VIEWPORTS:
                         check(browser, f"http://127.0.0.1:{PORT}", take, width, height)
                 check_leave(browser, f"http://127.0.0.1:{PORT}")
+                check_kong_rows(browser, f"http://127.0.0.1:{PORT}")
             finally:
                 browser.close()
         print("Win choice: PASS (胡 and 過 at desktop and phone landscape)", flush=True)
