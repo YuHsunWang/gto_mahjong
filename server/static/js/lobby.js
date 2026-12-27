@@ -1,13 +1,6 @@
 import { COACHES, clauses, coachLineEl, currentCoach, portraitEl, setCoach } from './coach.js';
 import { tileEl } from './tiles.js';
 
-const ICONS = {
-  count: '<rect x="5" y="3" width="22" height="26" rx="4"/><path d="M10 9h12M10 15h2m8 0h2m-12 5h2m8 0h2m-12 5h2m8 0h2"/>',
-  chart: '<path d="M5 4v23h23M11 22v-6m7 6V9m7 13V4"/>',
-};
-const chevron = '<svg class="lobby-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const icon = name => `<span class="lobby-icon"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg></span>`;
-
 // One scene per mode, in lobby order: a drawn prop, real tiles, or both.
 const SCENES = [
   { tiles: [18, 4, 9] },
@@ -19,10 +12,6 @@ const SCENES = [
   { // shield
     prop: '<path d="M49 8q14 12 33 13v25q0 26-33 43-33-17-33-43V21Q35 20 49 8Z"/><path d="M49 17q14 10 25 10v19q0 21-25 34-25-13-25-34V27Q35 27 49 17Z" fill="#43618a"/><path d="M49 22v53Q28 62 28 46V31Z" fill="#77b6cd" stroke="none"/><path d="m49 28 5 14 11 5-11 5-5 14-5-14-11-5 11-5Z" stroke="none"/>',
     tiles: [33],
-  },
-  { // open book
-    prop: '<path d="M5 32q26-6 45 4 19-10 45-4v47q-25-4-45 5-20-9-45-5Z" fill="#567a85"/><path d="M9 23q19-6 41 6 22-12 41-6v48q-21-6-41 6-20-12-41-6Z" fill="#fff9de"/><path d="M50 30v47M17 35l24 4m-24 6 24 4m-24 6 13 2m31-18 21-4m-21 14 21-4" fill="none"/><path d="M65 55v30l6-6 6 4V53Z" fill="#ee765f"/>',
-    tiles: [],
   },
 ];
 
@@ -45,50 +34,70 @@ function descEl(text) {
   return desc;
 }
 
+function textEl(className, text) {
+  const span = document.createElement('span');
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
+function showProgress(el, text) {
+  el.textContent = text;
+  el.classList.toggle('played', text !== '還沒練過');
+}
+
+// `progress` is a function, so a new stake can refresh the line in place.
 export function modeCard(mode, index, progress) {
   const link = document.createElement('a');
   link.className = 'lobby-card';
   link.href = mode.hash;
-  link.append(sceneEl(SCENES[index]));
   const copy = document.createElement('span');
   copy.className = 'lobby-card-copy';
-  const name = document.createElement('span');
-  name.className = 'lobby-name';
-  name.textContent = mode.chars;
-  name.insertAdjacentHTML('beforeend', chevron);
-  copy.append(name, descEl(mode.desc));
-  if (progress) {
-    const stats = document.createElement('span');
-    stats.className = progress === '還沒練過' ? 'lobby-progress' : 'lobby-progress played';
-    stats.textContent = progress;
-    copy.append(stats);
+  const stats = textEl('lobby-progress', '');
+  const refresh = () => showProgress(stats, progress());
+  refresh();
+  copy.append(textEl('lobby-name', mode.chars), descEl(mode.desc), stats);
+  link.append(sceneEl(SCENES[index]), copy);
+  if (index === 0) link.append(textEl('lobby-start', '開桌'));
+  return { link, refresh };
+}
+
+// A native modal: Esc, the back gesture, a tap outside or the button closes it.
+export function lobbyDialog(id, title, doneLabel, ...content) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'lobby-dialog';
+  dialog.setAttribute('aria-labelledby', `${id}-title`);
+  dialog.setAttribute('closedby', 'any');
+  const heading = document.createElement('h2');
+  heading.id = `${id}-title`;
+  heading.textContent = title;
+  const form = document.createElement('form');
+  form.method = 'dialog';
+  const done = document.createElement('button');
+  done.className = 'btn primary';
+  done.textContent = doneLabel;
+  form.append(done);
+  dialog.append(heading, ...content, form);
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      const inside = event.clientX >= box.left && event.clientX <= box.right
+        && event.clientY >= box.top && event.clientY <= box.bottom;
+      if (!inside) dialog.close();
+    });
   }
-  link.append(copy);
-  return link;
+  return dialog;
 }
 
-export function toolCard(hash, name, desc, symbol) {
-  const link = document.createElement('a');
-  link.className = 'lobby-tool';
-  link.href = hash;
-  link.innerHTML = icon(symbol);
-  const copy = document.createElement('span');
-  copy.className = 'lobby-tool-copy';
-  const title = document.createElement('strong');
-  title.textContent = name;
-  copy.append(title, descEl(desc));
-  link.append(copy);
-  link.insertAdjacentHTML('beforeend', chevron);
-  return link;
-}
-
-// The coach stands in her own column; the card at her feet is where the player
-// swaps her for the other one.
+// The coach on the veranda, and the picker that swaps her for the other one.
 export function teacherEl() {
   const aside = document.createElement('aside');
   aside.className = 'teacher';
-  const card = document.createElement('div');
-  card.className = 'teacher-card';
+  const line = coachLineEl('greeting');
+  let pose = portraitEl('coach');
+  aside.append(pose, line);
+
   const picker = document.createElement('fieldset');
   picker.className = 'coach-picker';
   const legend = document.createElement('legend');
@@ -104,23 +113,15 @@ export function teacherEl() {
     radio.checked = coach === currentCoach();
     radio.addEventListener('change', () => {
       setCoach(coach.id);
-      show(coach);
+      line.replaceChildren(...clauses(coach.lines.greeting));
+      const next = portraitEl('coach', coach);
+      pose.replaceWith(next);
+      pose = next;
     });
     const name = document.createElement('span');
     name.textContent = coach.name;
     label.append(radio, portraitEl('greeting', coach), name);
     return label;
   }));
-
-  const line = coachLineEl('greeting');
-  let pose = portraitEl('coach');
-  function show(coach) {
-    line.replaceChildren(...clauses(coach.lines.greeting));
-    const next = portraitEl('coach', coach);
-    pose.replaceWith(next);
-    pose = next;
-  }
-  card.append(line, picker);
-  aside.append(pose, card);
-  return aside;
+  return { aside, picker };
 }

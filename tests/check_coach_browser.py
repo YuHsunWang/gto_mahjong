@@ -161,6 +161,8 @@ def check_picker(browser, url):
     page = context.new_page()
     try:
         page.goto(url)
+        opener = page.get_by_role("button", name="換教練", exact=True)
+        opener.click()
         group = page.get_by_role("group", name="選一位教練")
         first, second = (group.get_by_role("radio", name=name) for name in ("黃山雀", "長尾山雀"))
         pose = page.locator(".teacher > .coach-portrait")
@@ -174,7 +176,10 @@ def check_picker(browser, url):
         assert line.text_content() != before
         assert second.evaluate(
             "el => parseFloat(getComputedStyle(el.closest('label')).outlineWidth) >= 2"), "no focus ring"
+        page.keyboard.press("Escape")
+        assert not group.is_visible()
         page.reload()
+        opener.click()
         assert second.is_checked()
         assert pose.get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"
         page.goto(url + "/#/lessons")
@@ -183,6 +188,7 @@ def check_picker(browser, url):
         page.evaluate("localStorage.setItem('mj-coach', 'nobody')")
         page.goto(url)
         page.reload()
+        opener.click()
         assert first.is_checked()
 
         blocked = context.new_page()
@@ -190,6 +196,7 @@ def check_picker(browser, url):
         blocked.on("pageerror", lambda error: errors.append(str(error)))
         blocked.add_init_script("Storage.prototype.getItem = Storage.prototype.setItem = () => { throw Error('blocked'); };")
         blocked.goto(url)
+        blocked.get_by_role("button", name="換教練", exact=True).click()
         assert blocked.get_by_role("radio", name="黃山雀").is_checked()
         blocked.locator(".coach-picker label").nth(1).click()
         assert blocked.locator(".teacher > .coach-portrait").get_attribute("src") == "assets/anime/long-tailed-tit/coach.webp"

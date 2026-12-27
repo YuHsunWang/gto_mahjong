@@ -8,7 +8,7 @@ import { lessonsScreen } from './lessons.js';
 import { summary, hasLegacyStats } from './stats.js';
 import { tileEl } from './tiles.js';
 import { schemeToggle } from './scheme.js';
-import { modeCard, teacherEl, toolCard } from './lobby.js';
+import { lobbyDialog, modeCard, teacherEl } from './lobby.js';
 
 const app = document.getElementById('app');
 
@@ -34,12 +34,12 @@ function tableThemeControl() {
 
 // Lobby order also defines the native keyboard focus order.
 const MODES = [
-  { hash: '#/trainer', chars: '整場', desc: '一局打到底，每一手都幫你評分。', statsKey: 'trainer' },
-  { hash: '#/quiz', chars: '單手', desc: '只考最關鍵的那一手。', statsKey: 'quiz' },
-  { hash: '#/endgame', chars: '殘局', desc: '牌快摸完了，要衝還是要守。', statsKey: 'endgame' },
-  { hash: '#/attack-defense', chars: '攻守', desc: '同一手牌，先選進攻，再選防守。', statsKey: 'attack-defense' },
-  { hash: '#/lessons', chars: '教學', desc: '牌效與攻守觀念，六堂短課。', statsKey: null },
+  { hash: '#/trainer', chars: '整場', desc: '打到底，每手講評', statsKey: 'trainer' },
+  { hash: '#/quiz', chars: '單手', desc: '只考關鍵一手', statsKey: 'quiz' },
+  { hash: '#/endgame', chars: '殘局', desc: '快摸完了，衝或守', statsKey: 'endgame' },
+  { hash: '#/attack-defense', chars: '攻守', desc: '先攻再守', statsKey: 'attack-defense' },
 ];
+const DOCK = [['#/lessons', '教學'], ['#/score', '算台'], ['#/analyze', '打牌分析']];
 
 function statsLine(statsKey) {
   let stats;
@@ -61,11 +61,22 @@ function homeScreen(root) {
   title.textContent = '台灣麻將教室';
   brand.append(crest, title);
 
+  const lobby = document.createElement('section');
+  lobby.className = 'lobby';
+  const heading = document.createElement('h2');
+  heading.className = 'visually-hidden';
+  heading.textContent = '今天練哪一種？';
+  const modes = document.createElement('nav');
+  modes.className = 'lobby-modes';
+  modes.setAttribute('aria-label', '練習模式');
+  const cards = MODES.map((mode, index) => modeCard(mode, index, () => statsLine(mode.statsKey)));
+  modes.append(...cards.map((card) => card.link));
+
   const setting = document.createElement('div');
   setting.className = 'home-settings';
   // Other lobby preferences also read storage. A blocked store must still
   // leave the theme control usable with its default A.
-  try { setting.append(schemeToggle(() => route())); } catch (_) {}
+  try { setting.append(schemeToggle(() => cards.forEach((card) => card.refresh()))); } catch (_) {}
   setting.append(tableThemeControl());
   const label = document.createElement('label');
   label.className = 'check';
@@ -77,25 +88,6 @@ function homeScreen(root) {
   });
   label.append(box, document.createTextNode('打牌免確認（一點即切）'));
   setting.append(label);
-  bar.append(brand, setting);
-
-  const lobby = document.createElement('section');
-  lobby.className = 'lobby';
-  const heading = document.createElement('h2');
-  heading.textContent = '今天練哪一種？';
-  const modes = document.createElement('nav');
-  modes.className = 'lobby-grid';
-  modes.setAttribute('aria-label', '練習模式');
-  MODES.forEach((mode, index) => modes.append(modeCard(mode, index, mode.statsKey ? statsLine(mode.statsKey) : null)));
-  const tools = document.createElement('div');
-  tools.className = 'lobby-tools';
-  tools.append(
-    toolCard('#/score', '算台', '這手牌胡了幾台', 'count'),
-    toolCard('#/analyze', '打牌分析', '自己擺牌，看每張牌的分數', 'chart'),
-  );
-  modes.append(tools);
-  lobby.append(heading, modes);
-
   const details = document.createElement('details');
   details.className = 'lobby-method';
   const summaryEl = document.createElement('summary');
@@ -110,12 +102,31 @@ function homeScreen(root) {
     + '本桌無花牌（花牌建模為獨立的未來里程碑）。'
     + (legacyStats ? ' 舊版未標底台的統計已保留為舊紀錄，未併入目前方案。' : '');
   details.append(summaryEl, footnote);
-  lobby.append(details);
 
-  const hall = document.createElement('div');
-  hall.className = 'hall';
-  hall.append(teacherEl(), lobby);
-  root.append(bar, hall);
+  const { aside, picker } = teacherEl();
+  const settings = lobbyDialog('settings', '設定', '完成', setting, details);
+  const coaches = lobbyDialog('coaches', '換教練', '就她了', picker);
+  const dock = document.createElement('nav');
+  dock.className = 'lobby-dock';
+  dock.setAttribute('aria-label', '工具');
+  dock.append(...DOCK.map(([hash, name]) => {
+    const link = document.createElement('a');
+    link.href = hash;
+    link.textContent = name;
+    return link;
+  }), dialogButton('換教練', coaches));
+  bar.append(brand, dialogButton('設定', settings));
+  lobby.append(heading, aside, modes, dock);
+  root.append(bar, lobby, settings, coaches);
+}
+
+function dialogButton(name, dialog) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.textContent = name;
+  button.addEventListener('click', () => dialog.showModal());
+  return button;
 }
 
 const ROUTES = {

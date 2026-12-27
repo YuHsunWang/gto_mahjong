@@ -360,3 +360,19 @@ The owner found the long-tailed tit's double-roll collar strange; it is now a fi
 turtleneck. The lobby column crops the sides of the 1:2 pose, so above the waist
 everything stays between 14% and 86% of its width. Before and after:
 `docs/ui-baseline/after/coach-round-13/`.
+
+### Round 14 (2026-12-26): the table hall
+
+The owner chose this layout from three sketches; it replaces the card grid of round 12.
+
+- The coach stands in the middle with her line. 整場 and its 開桌 button are on her
+  left, the three short drills on her right, and 教學, 算台, 打牌分析 and 換教練 in a
+  dock below. Upright phones stack the same parts in the same order.
+- The header keeps one button, 設定. Its dialog holds the stake, the table style, the
+  one-tap discard and the note on how scores are computed. 換教練 opens the picker.
+- Both are native modal dialogs: Esc, the back gesture, a tap outside or the button
+  closes them and focus returns to the opener. Changing the stake refreshes the
+  practice counts in place, so the dialog stays open.
+- Routes, statistics and stored settings are unchanged.
+
+Pictures: `docs/ui-baseline/after/lobby-round-14/`.
