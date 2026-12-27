@@ -358,7 +358,7 @@ export function handEl(handCounts, {
     if (onDiscard) {
       el.addEventListener('click', () => {
         if (lifted === el) {
-          onDiscard(tile);
+          onDiscard(tile, el.getBoundingClientRect());
           return;
         }
         if (lifted) lifted.classList.remove('lifted');

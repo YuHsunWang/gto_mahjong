@@ -5,6 +5,9 @@
 import { post, get, showError } from './api.js';
 import { portraitEl } from './coach.js';
 import { clearNextSeed, nextDeal } from './deal.js';
+import {
+  afterDiscard, dropDrawnTile, flyOpponentDiscard, flyOwnDiscard, reducedMotion, turnFrames, TURN_MS,
+} from './motion.js';
 import { joined, tileEl, tileMark } from './tiles.js';
 import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js';
 import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
@@ -60,7 +63,7 @@ function outcomeTitle(decision) {
 
 export function trainerScreen(root) {
   let state = null; // last server session payload
-  let phase = 'boot'; // boot | failed | awaiting | acting | feedback | review
+  let phase = 'boot'; // boot | failed | awaiting | acting | feedback | turns | review
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
   let history = []; // this hand's graded decisions: { decision, feedback }
@@ -119,17 +122,16 @@ export function trainerScreen(root) {
       sessionStorage.setItem(SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
-      frozen = null;
-      feedback = null;
-      phase = 'awaiting';
     } catch (error) {
       if (left) return false;
       showError(error);
       phase = 'failed';
       retry = () => start(seed, humanSeat, dealerStreak);
+      render();
+      return false;
     }
-    render();
-    return phase === 'awaiting';
+    playTurns(0);
+    return true;
   }
 
   // The hand's own loss goes in with its result, so an abandoned hand never
@@ -171,10 +173,46 @@ export function trainerScreen(root) {
     render();
   }
 
-  async function act(move, computingText) {
+  // Show the opponents' discards since public event `since`, then the decision.
+  async function playTurns(since) {
+    frozen = null;
+    feedback = null;
+    const frames = reducedMotion() ? [] : turnFrames(state.decision, since);
+    if (frames.length) {
+      phase = 'turns';
+      let skipped = false;
+      let wake = null;
+      const board = document.createElement('section');
+      board.className = 'table-board';
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      const skip = document.createElement('button');
+      skip.className = 'btn';
+      skip.textContent = '跳過 ▶';
+      skip.addEventListener('click', () => { skipped = true; wake?.(); });
+      controls.append(skip);
+      for (const [index, { seat, position }] of frames.entries()) {
+        const river = position.opponents.find((opponent) => opponent.seat === seat).river;
+        const table = feltEl(position, { newRiverFrom: new Map([[seat, river.length - 1]]) });
+        board.replaceChildren(table, controls);
+        if (index === 0) root.replaceChildren(header(), workspace(board));
+        flyOpponentDiscard(table, seat);
+        await new Promise((resolve) => { wake = resolve; setTimeout(resolve, TURN_MS); });
+        if (left) return;
+        if (skipped) break;
+      }
+    }
+    phase = 'awaiting';
+    render();
+    if (frames.length) dropDrawnTile(root);
+  }
+
+  // `from` is where a discarded tile was in the hand.
+  async function act(move, computingText, from = null) {
     frozen = state.decision;
     phase = 'acting';
-    render(computingText);
+    render(computingText, move);
+    flyOwnDiscard(root, from);
     try {
       state = await post(`/api/trainer/${state.session_id}/act`, {
         step: state.step, ...move, ...schemeParams(state.scheme.id),
@@ -189,12 +227,11 @@ export function trainerScreen(root) {
       if (state.decision.type === 'outcome') {
         recordHand();
       }
-      if (feedback) {
-        phase = 'feedback';
-      } else {
-        frozen = null;
-        phase = 'awaiting';
+      if (!feedback) {
+        playTurns(frozen.public_evidence.cutoff);
+        return;
       }
+      phase = 'feedback';
     } catch (error) {
       showError(error);
       if (error.status === 409) {
@@ -209,10 +246,7 @@ export function trainerScreen(root) {
   }
 
   function advance() {
-    frozen = null;
-    feedback = null;
-    phase = 'awaiting';
-    render();
+    playTurns(frozen.public_evidence?.cutoff ?? 0);
   }
 
   function review(index) {
@@ -599,7 +633,7 @@ export function trainerScreen(root) {
       hint.textContent = DISCARD_HINT;
       board.append(feltEl(decision.position, {
         handOptions: {
-          onDiscard: (tile) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…']),
+          onDiscard: (tile, from) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…'], from),
         },
       }), hint);
     } else if (decision.type === 'kong') {
@@ -676,7 +710,7 @@ export function trainerScreen(root) {
     return el;
   }
 
-  function render(computingText) {
+  function render(computingText, move) {
     if (left) return;
     root.replaceChildren(header());
     if (phase === 'boot') {
@@ -692,9 +726,10 @@ export function trainerScreen(root) {
       const board = document.createElement('section');
       board.className = 'table-board';
       const offered = decision.type === 'call' || decision.type === 'win';
-      board.append(feltEl(decision.position, {
+      const table = move?.action === 'discard' ? afterDiscard(decision.position, move.tile) : decision.position;
+      board.append(feltEl(table, {
         offeredFrom: offered ? decision.discarder : null,
-        handOptions: { drawnTile: offered ? null : decision.position.drawn_tile },
+        handOptions: { drawnTile: offered ? null : table.drawn_tile },
       }), thinkingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;
