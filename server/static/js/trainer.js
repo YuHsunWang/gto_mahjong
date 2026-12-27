@@ -72,7 +72,12 @@ export function trainerScreen(root) {
   let retry = null; // what 再試一次 repeats after a failed start or resume
   // A reply that lands after leaving must not draw over the next screen.
   let left = false;
-  window.addEventListener('hashchange', () => { left = true; }, { once: true });
+  window.addEventListener('hashchange', () => {
+    left = true;
+    // Once the result was on screen this table is over: 開桌 deals the next one.
+    // A result still behind the last move's feedback waits for the player.
+    if (state?.decision.type === 'outcome' && phase !== 'feedback') write('sessionStorage', SESSION_KEY, '');
+  }, { once: true });
 
   // Kept beside the session id so a reload on the result screen keeps the review.
   function saveHistory() {

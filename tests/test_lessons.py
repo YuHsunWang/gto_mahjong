@@ -1,6 +1,7 @@
 """Offline lesson matching and engine corroboration for issue #57."""
 
 import logging
+import random
 import sys
 import types
 
@@ -115,14 +116,13 @@ def sdk(monkeypatch):
 
 
 @pytest.mark.parametrize(("label", "lesson_id"), [
-    ("rushed_narrow_wait", "rush-vs-wide"),
     ("broke_wide_shape", "lone-terminal"),
     ("over_defensive", "keep-attacking"),
     ("wrong_pair_choice", "pair-vs-run"),
     ("no_concept_error", None),
 ])
 def test_every_label_has_its_approved_mapping_without_a_fallback(mistake, sdk, label, lesson_id):
-    assert set(lessons.LABEL_LESSONS) == set(mistake_label.LABELS) - {"ignored_danger"}
+    assert set(lessons.LABEL_LESSONS) == set(mistake_label.LABELS) - {"ignored_danger", "rushed_narrow_wait"}
     matched = lessons.match_lesson(mistake, mistake_label.MistakeLabel(label, 0.9, {}))
     assert (None if matched is None else matched.lesson_id) == lesson_id
     if matched:
@@ -131,11 +131,14 @@ def test_every_label_has_its_approved_mapping_without_a_fallback(mistake, sdk, l
     assert sdk.calls == []
 
 
-def test_ignored_danger_has_no_lesson_so_it_falls_back_to_jev(mistake, sdk):
+@pytest.mark.parametrize("label", ["ignored_danger", "rushed_narrow_wait"])
+def test_a_label_without_a_lesson_falls_back_to_jev(mistake, sdk, label):
     # Owner 2026-11-21: the declared-tenpai lesson was unrealistic and the
     # engine found no clear undeclared fold position, so Jev picks instead.
+    # Owner 2026-12-28: rush-vs-wide now teaches taking the narrow wait, so a
+    # player who took one too early must not be sent there.
     sdk.reply.scores.update({"keep-attacking": 2.8})
-    matched = lessons.match_lesson(mistake, mistake_label.MistakeLabel("ignored_danger", 0.9, {}))
+    matched = lessons.match_lesson(mistake, mistake_label.MistakeLabel(label, 0.9, {}))
     assert (matched.lesson_id, matched.source) == ("keep-attacking", "jev")
     assert len(sdk.calls) == 1
 
@@ -246,6 +249,37 @@ def test_danger_lesson_answer_agrees_with_production_trainer_ranking(lesson):
     assert round(attack.risk_ev) == 1 and round(broken.risk_ev) == 3
 
 
+@pytest.mark.timeout(180)
+@pytest.mark.parametrize("turn", [2, 7, 13])
+def test_taking_the_narrow_wait_wins_more_and_nets_more_at_every_stage(turn):
+    # The lesson taught the wide shape until the engine was asked. It says turns
+    # 2 to 13, so ask at both ends and in the middle, with random rivers.
+    lesson = next(l for l in lessons.LESSONS if l["id"] == "rush-vs-wide")
+    names = [f"{n}{suit}" for suit in "mps" for n in range(1, 10)] + [f"{n}z" for n in range(1, 8)]
+    unseen = [name for name, held in zip(names, parse_tiles(lesson["hand"])) for _ in range(4 - held)]
+    random.Random(1).shuffle(unseen)
+    discarded = turn - 1
+    rivers = ["".join(unseen.pop() for _ in range(discarded)) for _ in range(4)]
+    position = _position({
+        "hand": lesson["hand"], "seed": 1, "seat": 0, "turn": turn, "drawn_tile": lesson["recommend"],
+        "own_river": rivers[0], "wall_remaining": 57 - 4 * discarded,
+        "opponents": [{"seat": seat, "river": rivers[seat], "declared_at": None} for seat in (1, 2, 3)],
+    })
+    context = quiz._analysis_context().calibration
+    narrow, *wide = [
+        ev.evaluate_discard(
+            position.hand, _tile(tile), [op.view() for op in position.opponents],
+            position.public_counts, 0, position.draws_remaining, 200,
+            quiz._evaluation_seed(position), quiz._score_template(position),
+            calibration=context.calibration, opponent_shanten=context.opponent_shanten,
+        )
+        for tile in (lesson["recommend"], "4m", "9p")
+    ]
+    for entry in wide:
+        assert narrow.p_win > entry.p_win + 0.05
+        assert narrow.net_ev > entry.net_ev + 0.3
+
+
 def test_danger_positions_have_distinct_hands_and_real_attack_defense_tradeoffs():
     hands = [tuple(parse_tiles(lesson["hand"])) for lesson in lessons.LESSONS]
     assert len(hands) == len(set(hands))
@@ -278,7 +312,7 @@ def test_catalog_and_all_efficiency_answers_are_corroborated_by_api():
     with TestClient(app) as client:
         assert client.get("/api/lessons").json() == lessons.LESSONS
         expected = {"lone-terminal": (0, 11), "widest-wait": (0, 6),
-                    "rush-vs-wide": (1, 29), "pair-vs-run": (0, 4)}
+                    "rush-vs-wide": (0, 4), "pair-vs-run": (0, 4)}
         for lesson in lessons.LESSONS:
             if lesson["kind"] == "discard":
                 response = client.post("/api/ukeire", json={"hand": lesson["hand"]})

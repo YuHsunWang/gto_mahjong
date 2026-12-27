@@ -59,8 +59,9 @@ globalThis.document = {
 };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 // Reduced motion: the next decision appears at once (tests/test_motion.mjs covers the turns).
-globalThis.window = { scrollTo() {}, addEventListener() {}, location: { hash: '#/trainer' },
-  matchMedia: () => ({ matches: true }) };
+let leave = null; // the current screen's hashchange listener
+globalThis.window = { scrollTo() {}, addEventListener(_type, listener) { leave = listener; },
+  location: { hash: '#/trainer' }, matchMedia: () => ({ matches: true }) };
 globalThis.localStorage = storage();
 globalThis.sessionStorage = storage();
 const { trainerScreen } = await import('../server/static/js/trainer.js');
@@ -172,6 +173,28 @@ test('the next hand carries the dealer streak and the seat from the result', asy
   await settle();
   assert.equal(requests[1].url, '/api/trainer/new');
   assert.deepEqual(requests[1].body, { seed: 143, human_seat: 3, dealer_streak: 2, scheme: '3-1' });
+});
+
+// 開桌 resumes the stored hand, so a finished one must not stay stored: it would
+// show the old result again and keep a chosen deal number waiting.
+test('leaving a seen result ends that table; an unseen one or an open hand is kept', async () => {
+  const stored = () => sessionStorage.getItem('mj-trainer-sid');
+  setup([{ status: 200, body: payload(2, outcome) }]);
+  await settle();
+  assert.equal(stored(), 'resync-session', 'a reload on the result keeps it');
+  leave();
+  assert.equal(stored(), null);
+
+  setup([{ status: 200, body: payload(1, before) }]);
+  await settle(); leave();
+  assert.equal(stored(), 'resync-session', 'an unfinished hand is resumed');
+
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, outcome, { feedback: grade }) },
+  ]);
+  await settle(); discard(root); await settle(); leave();
+  assert.equal(stored(), 'resync-session', 'the result was not shown yet');
 });
 
 test('hand replay explanation keeps the historical board and evidence rather than outcome state', async () => {
