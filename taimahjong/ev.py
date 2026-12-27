@@ -1902,23 +1902,28 @@ def ev_rank(
             ),
         )
 
+    def push(rows):
+        """Each row's candidate under the continuation that keeps attacking."""
+        return [(analysis, "push", None) for analysis, _ in rows]
+
     def prefetch(
-        analyses,
+        runs,
         budget: int,
         *,
-        policy_key: str = "push",
-        acting_discard_policy: ContinuationDiscardPolicy | None = None,
         phase: str = "reported",
         phase_worlds: list[_TrialWorld] | None = None,
     ) -> None:
-        """Resolve the candidates' missing terminals as one (parallel) batch.
+        """Resolve the missing terminals of ``runs`` as one (parallel) batch.
 
-        Each world's terminal depends only on that world and the discard, so
-        batching changes where they are computed, never their values.
+        A run is (candidate, policy key, the acting seat's discard policy). Each
+        world's terminal depends only on that world and the run, so batching
+        changes where they are computed, never their values. One batch is faster
+        than several: every batch forks its workers anew, and idles all but the
+        slowest of them at its end.
         """
         base = worlds if phase_worlds is None else phase_worlds
         pending = []
-        for analysis in analyses:
+        for analysis, policy_key, acting_discard_policy in runs:
             terminals = terminal_cache.setdefault(
                 (phase, policy_key, analysis.discard), [],
             )
@@ -1954,9 +1959,7 @@ def ev_rank(
     ) -> EVRankEntry:
         base = worlds if phase_worlds is None else phase_worlds
         prefetch(
-            (analysis,), budget,
-            policy_key=policy_key,
-            acting_discard_policy=acting_discard_policy,
+            [(analysis, policy_key, acting_discard_policy)], budget,
             phase=phase,
             phase_worlds=phase_worlds,
         )
@@ -1979,12 +1982,18 @@ def ev_rank(
         return [evaluate(target_analysis, sims)]
 
     fold_discard = _fold_choice(hand, seen, views, calibration, scheme)
+    fold_analysis = next(
+        analysis
+        for analysis, _ in ranked_danger
+        if analysis.discard == fold_discard
+    )
+    fold_run = (fold_analysis, "fold", _fold_policy(views, calibration, scheme))
     if exhaustive:
-        prefetch([analysis for analysis, _ in ranked_danger], sims)
+        prefetch([*push(ranked_danger), fold_run], sims)
         entries = [evaluate(analysis, sims) for analysis, _ in ranked_danger]
     elif reference_fixed_top_k:
         # Legacy benchmark selector retained only for historical attribution.
-        prefetch([analysis for analysis, _ in ranked_danger[:top_k + 2]], sims)
+        prefetch([*push(ranked_danger[:top_k + 2]), fold_run], sims)
         entries = [
             evaluate(analysis, sims)
             for analysis, _ in ranked_danger[:top_k + 2]
@@ -1995,7 +2004,7 @@ def ev_rank(
             base_seed ^ PILOT_SEED_STRIDE, trial_limit=pilot_sims,
         )[0]
         prefetch(
-            [analysis for analysis, _ in ranked_danger],
+            push(ranked_danger),
             pilot_sims,
             phase="pilot",
             phase_worlds=pilot_worlds,
@@ -2053,19 +2062,12 @@ def ev_rank(
         # Survivors are re-priced on the reported base even when the pilot
         # spent the same budget: the pilot's own numbers are selection-tainted
         # and never reach an entry.
-        prefetch([analysis for analysis, _ in screened], sims)
+        prefetch([*push(screened), fold_run], sims)
         entries = [evaluate(analysis, sims) for analysis, _ in screened]
 
-    fold_analysis = next(
-        analysis
-        for analysis, _ in ranked_danger
-        if analysis.discard == fold_discard
-    )
+    _, fold_key, fold_policy = fold_run
     fold_entry = evaluate(
-        fold_analysis,
-        sims,
-        policy_key="fold",
-        acting_discard_policy=_fold_policy(views, calibration, scheme),
+        fold_analysis, sims, policy_key=fold_key, acting_discard_policy=fold_policy,
     )
     safe_inventory = tuple(
         tile for tile, count in enumerate(hand) if count

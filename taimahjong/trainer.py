@@ -620,11 +620,7 @@ def _option_rank(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> tuple[float, int | None]:
-    """Cheap best post-call discard EV of declaring ``option``, and its tile."""
-    if option.kind == "kong":
-        return _open_kong_call_ev(
-            decision, option, base_seed, sims, scheme, calibration, opponent_shanten,
-        ), None
+    """Cheap best post-call discard EV of a pon or chi, and its tile."""
     position = decision.position
     post, melds, public = _post_call(position, option)
     ranked = ev_rank(
@@ -905,11 +901,12 @@ def evaluate_call(
     opponent_shanten = context.calibration.opponent_shanten
     base_seed = _evaluation_seed(decision.position) if seed is None else seed
 
-    ranked = [
-        _option_rank(decision, option, base_seed, quiz.EV_SIMS, scheme, calibration, opponent_shanten)
+    # A 大明槓 has no discard to select: it averages over its replacement tile.
+    option_best_discards = tuple(
+        None if option.kind == "kong"
+        else _option_rank(decision, option, base_seed, quiz.EV_SIMS, scheme, calibration, opponent_shanten)[1]
         for option in decision.options
-    ]
-    option_best_discards = tuple(tile for _, tile in ranked)
+    )
     pass_estimate = _pass_estimate(decision, base_seed, quiz.REFINE_SIMS, scheme, calibration, opponent_shanten)
     estimates = tuple(
         _refine_call_discard(decision, option, discard, base_seed, quiz.REFINE_SIMS, scheme, calibration, opponent_shanten)
