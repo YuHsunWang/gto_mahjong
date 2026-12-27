@@ -1328,7 +1328,7 @@ details.evwrap summary {
 @media (max-width: 1000px) and (min-height: 561px) {
   .lobby { grid-template-rows: auto; align-content: start; gap: 16px; padding: 0 max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
   .teacher { position: relative; inset: auto; height: 250px; margin-bottom: -16px; }
-  .teacher > .coach-pose { top: 10px; left: 0; height: 480px; transform: none; }
+  .teacher > .coach-pose { top: 10px; height: 480px; }
   .lobby-modes { grid-template: 330px / repeat(3, minmax(0, 1fr)); gap: 12px; align-self: start; height: auto; max-height: none; }
   .lobby-card { grid-column: auto; }
   .lobby-card:nth-child(1) { grid-area: 1 / 1 / 2 / -1; }
@@ -1346,7 +1346,7 @@ details.evwrap summary {
 }
 @media (max-width: 359px) and (min-height: 561px) {
   .teacher { height: 210px; }
-  .teacher > .coach-pose { left: -22px; height: 400px; }
+  .teacher > .coach-pose { height: 400px; }
   .lobby-dock { gap: 6px; }
   .lobby-dock > * { flex: 1 1 auto; padding: 0 4px; font-size: 14px; }
 }

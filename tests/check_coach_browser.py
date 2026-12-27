@@ -194,7 +194,24 @@ def check_clear_view(browser, url):
                 page.screenshot(path=str(SHOTS / f"lobby-{coach}-{width}.png"))
             finally:
                 context.close()
-    print("Clear view: PASS (both coaches, 5 sizes)", flush=True)
+    # Upright, she stands in the middle of the strip above the cards, head and hand in full view.
+    for width, height in ((320, 640), (390, 844), (768, 1024)):
+        for coach in COACHES:
+            context = browser.new_context(viewport={"width": width, "height": height})
+            context.add_init_script(f"localStorage.setItem('mj-coach', '{coach}');")
+            page = context.new_page()
+            try:
+                page.goto(url)
+                pose = page.locator(".teacher > .coach-pose.ready")
+                check_pose(pose, coach)
+                box, strip = pose.bounding_box(), page.locator(".teacher").bounding_box()
+                assert abs(box["x"] + box["width"] / 2 - width / 2) < 1, (width, coach, box)
+                assert box["x"] >= 0 and box["y"] >= strip["y"], (width, coach, box, strip)
+                page.wait_for_timeout(300)  # past her fade-in
+                page.screenshot(path=str(SHOTS / f"lobby-{coach}-upright-{width}.png"))
+            finally:
+                context.close()
+    print("Clear view: PASS (both coaches, 5 landscape and 3 upright sizes)", flush=True)
 
 
 def check_picker(browser, url):
