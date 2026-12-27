@@ -25,8 +25,6 @@ def fast_budgets(monkeypatch):
     from taimahjong import quiz
 
     for cache in (
-        api._quiz_position,
-        api._endgame_position,
         quiz._rank_cached,
         quiz._display_rank_cached,
         api._calibration_context,
@@ -34,8 +32,6 @@ def fast_budgets(monkeypatch):
         cache.cache_clear()
     yield
     for cache in (
-        api._quiz_position,
-        api._endgame_position,
         quiz._rank_cached,
         quiz._display_rank_cached,
         api._calibration_context,
@@ -133,10 +129,7 @@ def test_quiz_grade_honors_the_scoring_scheme(client, monkeypatch):
     from taimahjong import quiz
     quiz._display_rank_cached.cache_clear()
 
-    # Both quiz endpoints select the drill *under the requested scheme* — the web
-    # client re-generates on a scheme switch for exactly that reason
-    # (static/js/quiz.js) — so a tile taken from the 底3台1 drill need not even
-    # exist in the 底5台2 one. Ask each scheme for its own drill.
+    # A question shows the same table under either scheme; only its grade differs.
     def graded(extra: dict) -> dict:
         position = client.post("/api/quiz/new", json={"seed": 1, **extra}).json()["position"]
         body = {"seed": position["seed"], "tile": _some_hand_tile(position), **extra}
@@ -152,9 +145,7 @@ def test_quiz_grade_honors_the_scoring_scheme(client, monkeypatch):
     assert graded({"scheme": "5-2"})["scheme"]["id"] == "5-2"
 
     # That the unit system actually moves the numbers is asserted on /api/ev/rank,
-    # whose output is a pure function of its request. Comparing two independently
-    # selected drills could not tell "the scheme was applied" apart from "the
-    # drills differ", so such a check would pass even if the scheme were ignored.
+    # whose output is a pure function of its request.
     fixed = {"hand": "123m123p123s11122233z", "turns": 3, "sims": 24, "seed": 5}
     low = client.post("/api/ev/rank", json={**fixed, "base_units": 3, "tai_units": 1}).json()
     high = client.post("/api/ev/rank", json={**fixed, "base_units": 5, "tai_units": 2}).json()
@@ -186,10 +177,7 @@ def test_api_rejects_non_preset_or_conflicting_scheme(client):
     }).status_code == 422
 
 
-def test_endgame_new_meets_the_pressure_filter(client, monkeypatch):
-    # Cheap-budget EV gaps are noisy, so pin the gap floor low: the test is the
-    # filter plumbing (wall/shanten/declared + tag), not the tuning value.
-    monkeypatch.setattr(endgame, "ENDGAME_EV_GAP_MIN", 0.1)
+def test_endgame_question_is_a_late_pressure_decision_with_its_tag(client):
     response = client.post("/api/endgame/new", json={"seed": 1})
     assert response.status_code == 200
     body = response.json()
@@ -199,7 +187,6 @@ def test_endgame_new_meets_the_pressure_filter(client, monkeypatch):
         opponent["declared"] for opponent in position["opponents"]
     )
     assert body["tag"] in {"attack", "defense"}
-    assert position["candidate_ev_gap"] >= 0.1
 
     graded = client.post("/api/endgame/grade", json={"seed": position["seed"], "tile": _some_hand_tile(position)})
     assert graded.status_code == 200

@@ -32,6 +32,8 @@ def _wait(session_id):
     future = api._SESSIONS[session_id].precompute
     if future is not None:
         future.result(timeout=30)
+    if api._PRECOMPUTER is not None:  # also ends the extra comparison
+        api._PRECOMPUTER.submit(lambda: None).result(timeout=30)
 
 
 def _play(client, seed, decisions):
@@ -163,3 +165,56 @@ def test_answering_a_ron_offer_starts_the_next_decisions_grading(monkeypatch):
     assert response.status_code == 200
     assert session.precompute is not None
     _wait("win-then-discard")
+
+
+def test_extra_work_runs_after_the_result_and_stops_for_the_player():
+    worker = api._Precomputer()
+    looping, finished = threading.Event(), threading.Event()
+
+    def extra(stopped):
+        looping.set()
+        while not stopped():
+            finished.wait(0.01)
+        finished.set()
+
+    result = worker.submit(lambda: "ready", then=extra)
+    assert result.result(timeout=10) == "ready", "the grade must not wait for the extra work"
+    assert looping.wait(10) and not finished.is_set()
+    worker.yield_now()
+    assert finished.wait(10)
+    assert worker.submit(lambda: "next").result(timeout=10) == "next"
+
+
+def test_a_newer_job_stops_the_extra_work():
+    worker = api._Precomputer()
+    looping = threading.Event()
+
+    def extra(stopped):
+        looping.set()
+        while not stopped():
+            threading.Event().wait(0.01)
+
+    worker.submit(lambda: None, then=extra)
+    assert looping.wait(10)
+    assert worker.submit(lambda: "next").result(timeout=10) == "next"
+
+
+@pytest.mark.parametrize("equal", [True, False])
+def test_the_extra_comparison_changes_only_the_wording(monkeypatch, equal):
+    client = TestClient(api.app)
+    monkeypatch.setattr(api, "_PRECOMPUTER", None)
+    body = client.post("/api/trainer/new", json={"seed": 1}).json()
+    session = api._SESSIONS[body["session_id"]]
+    pair = tuple(entry.discard for entry in quiz._rank(session.current.position, analysis=session.analysis)[:2])
+    session.equivalent_pair = pair if equal else None
+    feedback = client.post(f"/api/trainer/{body['session_id']}/act", json={
+        "step": body["step"], "action": "discard", "tile": pair[1],
+    }).json()
+    assert feedback["feedback"].pop("top_pair_equivalent") is equal
+    plain = client.post("/api/trainer/new", json={"seed": 1}).json()
+    other = client.post(f"/api/trainer/{plain['session_id']}/act", json={
+        "step": plain["step"], "action": "discard", "tile": pair[1],
+    }).json()
+    other["feedback"].pop("top_pair_equivalent")
+    assert feedback["feedback"] == other["feedback"]
+    assert feedback["scorecard"] == other["scorecard"]

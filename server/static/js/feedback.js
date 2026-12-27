@@ -82,6 +82,17 @@ function signed(value, digits = 2) {
   return `${value >= 0 ? '+' : ''}${value.toFixed(digits)}`;
 }
 
+// Whether an unresolved gap is known to be small, rather than unknown. The server
+// checks a discard's top pair with extra simulation while the player thinks.
+function gapIsSmall(grade) {
+  return grade?.ranking_state === 'marginal' || Boolean(grade?.top_pair_equivalent);
+}
+
+// The words for a pick that gets ≈ instead of a verdict.
+export function tieLabel(grade) {
+  return gapIsSmall(grade) ? '都可以' : '無法區分';
+}
+
 function topPairContains(grade, tile) {
   const gap = grade?.top1_vs_top2;
   return gap && (tile === gap.top_discard || tile === gap.runner_up_discard);
@@ -90,6 +101,7 @@ function topPairContains(grade, tile) {
 export function verdictEl(verdict, marginal, evDelta, text, {
   rankingState = 'clear',
   chosenInTopPair = false,
+  tie = '無法區分',
 } = {}) {
   const unresolvedChoice = rankingState !== 'clear' && chosenInTopPair;
   const visualState = unresolvedChoice ? 'unresolved' : verdict;
@@ -98,7 +110,7 @@ export function verdictEl(verdict, marginal, evDelta, text, {
   const badge = document.createElement('span');
   badge.className = 'badge';
   if (unresolvedChoice) {
-    badge.textContent = rankingState === 'uncertain' ? '≈ 無法區分' : '≈ 差異很小';
+    badge.textContent = `≈ ${tie}`;
   } else {
     badge.textContent = VERDICT_LABELS[verdict] || verdict;
     if (marginal && rankingState === 'clear') badge.textContent += '（邊緣）';
@@ -119,6 +131,7 @@ export function gradeVerdictEl(grade, text) {
   return verdictEl(grade.verdict, grade.marginal, grade.ev_delta, text, {
     rankingState: grade.ranking_state || 'clear',
     chosenInTopPair: choiceIsUnresolved(grade),
+    tie: tieLabel(grade),
   });
 }
 
@@ -302,9 +315,9 @@ export function rankingBannerEl(grade) {
   if (state === 'clear') return null;
   const banner = document.createElement('p');
   banner.className = `ranking-banner ranking-banner--${state}`;
-  banner.textContent = state === 'uncertain'
-    ? '標 ≈ 的選擇，模擬分不出高下，當作一樣好。'
-    : '標 ≈ 的選擇，分數有先後，但差距很小。';
+  banner.textContent = gapIsSmall(grade)
+    ? '標 ≈ 的選擇差距很小，選哪個都可以。'
+    : '標 ≈ 的選擇，目前的模擬次數還分不出高下。';
   return banner;
 }
 
@@ -408,11 +421,11 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
     qualityRow(VERDICT_LABELS.good, session.counts.good, 'q-correct'),
     qualityRow(VERDICT_LABELS.inaccuracy, session.counts.inaccuracy, 'q-inaccuracy'),
     qualityRow(VERDICT_LABELS.mistake, session.counts.mistake, 'q-wrong'),
-    qualityRow('排名無法分辨', session.unresolved, 'q-unresolved'),
+    qualityRow('≈ 不計分', session.unresolved, 'q-unresolved'),
   );
   const note = document.createElement('p');
   note.className = 'quality-note';
-  note.textContent = `${session.unresolved} 次排名無法分辨，不計入品質分數。`;
+  note.textContent = `${session.unresolved} 次標 ≈ 的選擇不計入品質分數。`;
   if (session.legacy) note.textContent += ` ${session.legacy} 筆舊紀錄缺少完整分類。`;
   section.append(note);
 
@@ -518,7 +531,8 @@ function headlineEl(grade, content) {
   const line = document.createElement('p');
   line.className = 'delta';
   if (unresolved) {
-    line.textContent = '這一手不計分';
+    const both = gapIsSmall(grade) && grade.top1_vs_top2 ? '這兩張都可以，' : '';
+    line.textContent = `${both}這一手不計分`;
   } else {
     line.textContent = `預期淨得分差 ${fixed(grade.ev_delta)}`
       + (grade.marginal && state === 'clear' ? '（邊緣）' : '');
@@ -553,7 +567,7 @@ function optionListEl(grade, title, mineText, rows) {
     const pill = document.createElement('span');
     pill.className = `option-pill ${score.band}`;
     pill.textContent = score.band === 'q-unresolved'
-      ? (grade.ranking_state === 'uncertain' ? '無法區分' : '差異很小')
+      ? tieLabel(grade)
       : BAND_LABELS[score.band] || '';
     row.append(name, mine, gap, pill);
     list.append(row);
@@ -669,6 +683,12 @@ export function reviewRailEl({
         topGap: grade.top1_vs_top2,
         rankingState: grade.ranking_state || 'clear',
       }));
+      if (grade.top_pair_equivalent) {
+        const extra = document.createElement('div');
+        extra.className = 'note';
+        extra.textContent = `等你出牌時另外多跑了模擬：前兩名的差距小於 ${fixed(grade.verdict_thresholds.good)} 分，不到算失誤的程度。`;
+        numbers.push(extra);
+      }
     }
     if (numbers.length) folds.append(railDetailsEl('詳細數字', ...numbers));
   } else if (graded) {

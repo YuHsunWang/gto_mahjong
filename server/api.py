@@ -12,6 +12,7 @@ Run locally with::
 
 from __future__ import annotations
 
+import logging
 import os
 import queue
 import sys
@@ -36,7 +37,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from taimahjong import rollout_parallel
+from taimahjong import drill_bank, rollout_parallel
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
 from taimahjong.attack_defense import grade as grade_attack_defense
 from taimahjong.calibration import Calibration
@@ -52,7 +53,7 @@ from taimahjong.danger import (
     parse_river,
     tenpai_score,
 )
-from taimahjong.endgame import EndgamePosition, generate_endgame_position
+from taimahjong.drill_bank import DrillQuestion
 from taimahjong.ev import (
     EVRankEntry,
     TileAccounting,
@@ -70,8 +71,8 @@ from taimahjong.quiz import (
     GOOD_DELTA,
     QuizGrade,
     QuizPosition,
+    equivalent_top_pair,
     explain,
-    generate_position,
     grade,
     prepare_grade,
     scaled_threshold,
@@ -109,6 +110,7 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="台灣麻將教室 API", lifespan=_lifespan)
 
+_LOGGER = logging.getLogger(__name__)
 _RANDOM = SystemRandom()
 _MAX_SESSIONS = 64
 _MAX_ROLLOUT_WORKERS = 8
@@ -426,16 +428,6 @@ class GradeRequest(SchemeRequest):
     tile: int
 
 
-@lru_cache(maxsize=128)
-def _quiz_position(seed: int, analysis: AnalysisContext) -> QuizPosition:
-    return generate_position(seed, analysis)
-
-
-@lru_cache(maxsize=128)
-def _endgame_position(seed: int, analysis: AnalysisContext) -> EndgamePosition:
-    return generate_endgame_position(seed, analysis)
-
-
 def _new_seed(requested: int | None) -> int:
     return _RANDOM.randrange(1, 1_000_000) if requested is None else requested
 
@@ -448,47 +440,64 @@ def _engine(call, *args):
         raise HTTPException(status_code=422, detail=str(error))
 
 
+def _drill_question(mode: str, requested: int | None) -> tuple[int, DrillQuestion, QuizPosition]:
+    number = drill_bank.question_number(mode, _new_seed(requested))
+    return number, *drill_bank.question(mode, number)
+
+
+# The ranking of the drill question on screen, started while the player thinks.
+_DRILL_RANKING: tuple[Any, Future] | None = None
+
+
+def _drill_new(mode: str, request: SeedRequest) -> dict[str, Any]:
+    global _DRILL_RANKING
+    analysis = _analysis_context(request)
+    number, question, position = _engine(_drill_question, mode, request.seed)
+    if _PRECOMPUTER is not None:
+        _DRILL_RANKING = (
+            (position, analysis),
+            _PRECOMPUTER.submit(prepare_grade, position, analysis.game.scheme, analysis),
+        )
+    return {
+        # The question's number in the bank is what a client sends back.
+        "position": {**_position_payload(position), "seed": number},
+        "tag": question.tag(analysis.game.scheme_id),
+        **_analysis_payload(analysis),
+    }
+
+
+def _drill_grade(mode: str, request: GradeRequest) -> dict[str, Any]:
+    analysis = _analysis_context(request)
+    _, question, position = _engine(_drill_question, mode, request.seed)
+    started = _DRILL_RANKING
+    if started is not None and started[0] == (position, analysis):
+        _wait_for(started[1])
+    result = _engine(grade, position, request.tile, analysis.game.scheme, analysis)
+    return {
+        "grade": _grade_payload(result),
+        "tag": question.tag(analysis.game.scheme_id),
+        **_analysis_payload(analysis),
+    }
+
+
 @app.post("/api/quiz/new")
 def quiz_new(request: SeedRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    position = _engine(_quiz_position, _new_seed(request.seed), analysis)
-    return {"position": _position_payload(position), **_analysis_payload(analysis)}
+    return _drill_new("quiz", request)
 
 
 @app.post("/api/quiz/grade")
 def quiz_grade(request: GradeRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    position = _engine(_quiz_position, request.seed, analysis)
-    result = _engine(grade, position, request.tile, analysis.game.scheme, analysis)
-    return {"grade": _grade_payload(result), **_analysis_payload(analysis)}
+    return _drill_grade("quiz", request)
 
 
 @app.post("/api/endgame/new")
 def endgame_new(request: SeedRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    drill = _engine(_endgame_position, _new_seed(request.seed), analysis)
-    return {
-        "position": _position_payload(drill.position),
-        "tag": drill.tag,
-        "defense_policy": (
-            None
-            if drill.defense_policy is None
-            else _entry_payload(drill.defense_policy)
-        ),
-        **_analysis_payload(analysis),
-    }
+    return _drill_new("endgame", request)
 
 
 @app.post("/api/endgame/grade")
 def endgame_grade(request: GradeRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    drill = _engine(_endgame_position, request.seed, analysis)
-    result = _engine(grade, drill.position, request.tile, analysis.game.scheme, analysis)
-    return {
-        "grade": _grade_payload(result),
-        "tag": drill.tag,
-        **_analysis_payload(analysis),
-    }
+    return _drill_grade("endgame", request)
 
 
 class AttackDefenseNewRequest(ApiRequest):
@@ -580,6 +589,8 @@ class _TrainerSession:
     feedback: dict[str, Any] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     precompute: Future | None = None  # grading inputs for ``current``, started early
+    # ``current``'s two leading discards, once extra simulation shows them equally good.
+    equivalent_pair: tuple[int, int] | None = None
 
 
 class _Precomputer:
@@ -590,6 +601,10 @@ class _Precomputer:
     Only the newest job matters in this single-user tool: submitting a job
     cancels the previous one if it has not started yet. A running job cannot
     be interrupted and finishes first.
+
+    ``then`` is optional extra work for the time left. It runs after the
+    future is resolved, so nobody waits for it, and gets a ``stopped`` check
+    that turns true as soon as :meth:`yield_now` or a newer job wants the CPU.
     """
 
     def __init__(self) -> None:
@@ -597,28 +612,41 @@ class _Precomputer:
         self._jobs: queue.SimpleQueue = queue.SimpleQueue()
         self._latest: Future | None = None
         self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
 
-    def submit(self, call, *args) -> Future:
+    def yield_now(self) -> None:
+        """Stop the extra work of the current job at its next check."""
+        self._stop.set()
+
+    def submit(self, call, *args, then=None) -> Future:
         future: Future = Future()
         with self._lock:
+            self._stop.set()
+            self._stop = stop = threading.Event()
             if self._latest is not None:
                 self._latest.cancel()
             self._latest = future
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="trainer-precompute", daemon=True)
                 self._thread.start()
-        self._jobs.put((future, call, args))
+        self._jobs.put((future, call, args, then, stop))
         return future
 
     def _run(self) -> None:
         while True:
-            future, call, args = self._jobs.get()
+            future, call, args, then, stop = self._jobs.get()
             if not future.set_running_or_notify_cancel():
                 continue
             try:
                 future.set_result(call(*args))
             except BaseException as error:  # handed to the request that waits on it
                 future.set_exception(error)
+                continue
+            if then is not None:
+                try:
+                    then(stop.is_set)
+                except Exception:  # optional work: the grade never depends on it
+                    _LOGGER.exception("extra simulation failed")
 
 
 # None turns precomputation off (the endpoint tests do, to keep budgets and
@@ -639,10 +667,20 @@ def _prepare(item: Any, analysis: AnalysisContext):
 
 def _start_precompute(session: _TrainerSession) -> None:
     item = session.current
+    session.equivalent_pair = None
     if _PRECOMPUTER is None or not isinstance(item, (TrainerDecision, TrainerKongDecision, TrainerCallDecision)):
         session.precompute = None
         return
-    session.precompute = _PRECOMPUTER.submit(_prepare, item, session.analysis)
+
+    def compare_top_pair(stopped) -> None:
+        pair = equivalent_top_pair(item.position, session.analysis, stopped)
+        if session.current is item:
+            session.equivalent_pair = pair
+
+    session.precompute = _PRECOMPUTER.submit(
+        _prepare, item, session.analysis,
+        then=compare_top_pair if isinstance(item, TrainerDecision) else None,
+    )
 
 
 def _await_precompute(session: _TrainerSession):
@@ -653,8 +691,12 @@ def _await_precompute(session: _TrainerSession):
     cancelled or failed, the inline call recomputes and reports any error.
     """
     future, session.precompute = session.precompute, None
-    if future is None:
-        return None
+    if _PRECOMPUTER is not None:
+        _PRECOMPUTER.yield_now()
+    return None if future is None else _wait_for(future)
+
+
+def _wait_for(future: Future):
     try:
         return future.result()
     except (CancelledError, Exception):
@@ -868,7 +910,13 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             # generator — a bad send would terminate the game generator.
             _await_precompute(session)  # fills grade()'s ranking cache
             result = _engine(grade, item.position, request.tile, scheme, analysis)
-            feedback = {"kind": "discard", "chosen_tile": request.tile, **_grade_payload(result)}
+            feedback = {
+                "kind": "discard", "chosen_tile": request.tile, **_grade_payload(result),
+                # A pick outside the ranked candidates can join the top pair.
+                "top_pair_equivalent": session.equivalent_pair is not None and (
+                    session.equivalent_pair == tuple(entry.discard for entry in result.ranked[:2])
+                ),
+            }
             next_item = _engine(_advance_session, session, request.tile)
         elif isinstance(item, TrainerKongDecision):
             if request.action != "kong":
