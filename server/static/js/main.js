@@ -128,12 +128,13 @@ const phoneScreen = matchMedia('(pointer: coarse) and (max-width: 700px) and (or
 const rotatePrompt = document.getElementById('rotate-prompt');
 let previousFocus = null;
 
+// The app is laid out for a phone held sideways only.
 function updateRotationPrompt() {
-  const blocked = phonePortrait.matches && !!app.querySelector('.felt');
+  const blocked = phonePortrait.matches;
   if (blocked === !rotatePrompt.hidden) return;
   rotatePrompt.hidden = !blocked;
   app.inert = blocked;
-  document.body.classList.toggle('table-portrait', blocked);
+  document.body.classList.toggle('phone-portrait', blocked);
   if (blocked) {
     previousFocus = document.activeElement;
     rotatePrompt.focus({preventScroll: true});
@@ -141,37 +142,25 @@ function updateRotationPrompt() {
     previousFocus.focus({preventScroll: true});
   }
 }
-new MutationObserver(updateRotationPrompt).observe(app, {childList: true, subtree: true});
 phonePortrait.addEventListener('change', updateRotationPrompt);
 
-let fullscreenGeneration = 0;
-
-async function exitTableFullscreen() {
-  fullscreenGeneration += 1;
-  try { screen.orientation?.unlock?.(); } catch (_) {}
-  try { if (document.fullscreenElement) await document.exitFullscreen(); } catch (_) {}
-}
-
-async function enterTableFullscreen() {
+// Only a full-screen page may hold the phone sideways, and it stays so on every
+// screen: letting go in the lobby would turn it back to the prompt.
+async function holdLandscape() {
   if (!phoneScreen.matches) return;
-  const generation = ++fullscreenGeneration;
   try {
     if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.();
-    // Leaving the route can overtake the fullscreen request.
-    if (generation !== fullscreenGeneration) {
-      if (!TABLE_ROUTES.includes(location.hash)) await exitTableFullscreen();
-      return;
-    }
     await screen.orientation?.lock?.('landscape');
   } catch (_) { /* iOS and denied fullscreen/lock keep the rotate prompt. */ }
 }
+rotatePrompt.addEventListener('click', holdLandscape);
 
 // Fullscreen must start in the tap handler, before hashchange loses activation.
 document.addEventListener('click', (event) => {
   const link = event.target.closest('a');
   if (link ? TABLE_ROUTES.includes(link.hash)
     : TABLE_ROUTES.includes(location.hash) && event.target.closest('#app button')) {
-    void enterTableFullscreen();
+    void holdLandscape();
   }
 }, true);
 
@@ -181,7 +170,6 @@ function route() {
     : ROUTES[window.location.hash] || homeScreen;
   app.classList.toggle('app--table', TABLE_ROUTES.includes(window.location.hash));
   app.classList.toggle('app--home', screen === homeScreen);
-  if (!TABLE_ROUTES.includes(location.hash)) void exitTableFullscreen();
   app.replaceChildren();
   screen(app);
   updateRotationPrompt();

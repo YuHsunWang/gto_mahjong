@@ -86,8 +86,8 @@ def check_lobby(browser, url):
     try:
         page.goto(url)
         for theme in 'ABCD':
-            for width in (1280, 390, 320):
-                page.set_viewport_size({'width': width, 'height': 900 if width == 1280 else 844})
+            for width, height in ((1280, 900), (844, 390), (667, 375)):
+                page.set_viewport_size({'width': width, 'height': height})
                 dialog = open_settings(page)
                 dialog.get_by_role('combobox', name='牌桌風格', exact=True).select_option(theme)
                 assert dialog.locator('.home-settings .scheme-toggle button').count() == 2
@@ -120,15 +120,12 @@ def check_lobby(browser, url):
                 first, others = boxes[0], boxes[1:]
                 assert len({box['width'] for box in boxes}) == 1
                 assert len({box['x'] for box in others}) == 1
-                if width == 1280:
-                    # She stands between the full game and the three drills, and nothing needs scrolling.
-                    her = page.locator('.teacher').bounding_box()
-                    assert first['right'] <= her['x'] + 1 and her['x'] + her['width'] <= others[0]['x'] + 1
-                    assert abs(first['y'] - others[0]['y']) < 1 and abs(first['bottom'] - others[-1]['bottom']) < 1
-                    assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
-                else:
-                    assert first['x'] == others[0]['x']
-                if width == 1280 or (width == 390 and theme in 'AD'):
+                # She stands between the full game and the three drills, and nothing needs scrolling.
+                her = page.locator('.teacher').bounding_box()
+                assert first['right'] <= her['x'] + 1 and her['x'] + her['width'] <= others[0]['x'] + 1
+                assert abs(first['y'] - others[0]['y']) < 1 and abs(first['bottom'] - others[-1]['bottom']) < 1
+                assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
+                if width == 1280 or (width == 844 and theme in 'AD'):
                     page.screenshot(path=str(SHOTS / f'r5-{theme}-lobby-{width}.png'), full_page=True)
             page.set_viewport_size({'width': 1280, 'height': 900})
             # Exercise actual clicks and native Enter activation for every entry.
@@ -175,7 +172,7 @@ def check_lobby(browser, url):
         open_settings(page)
         assert page.get_by_role('button', name='底5台2', exact=True).get_attribute('class') == 'active'
         assert not errors, errors
-        print('Lobby: PASS (7 routes × click/Enter × A/B/C/D; 320/390/1280px; Tab order, settings dialog; console errors=0)', flush=True)
+        print('Lobby: PASS (7 routes × click/Enter × A/B/C/D; 1280/844/667px landscape; Tab order, settings dialog; console errors=0)', flush=True)
     finally:
         context.close()
 
@@ -228,11 +225,10 @@ def run(browser, url):
         assert palette, theme
         page.keyboard.press('Escape')
         snapshot(page, theme, 'lobby', 1280)
-        page.set_viewport_size({'width': 390, 'height': 844})
-        page.screenshot(path=str(SHOTS / f'r4-{theme}-lobby-390.png'), full_page=True)
+        snapshot(page, theme, 'lobby', 844)
         open_settings(page)
         assert select.is_visible()
-        assert select.bounding_box()['x'] + select.bounding_box()['width'] <= 390
+        assert select.bounding_box()['x'] + select.bounding_box()['width'] <= 844
     # Invalid persisted choices and read/write failures must fall back silently.
     page.evaluate("localStorage.setItem('mj-table-theme', 'invalid')")
     page.reload()
@@ -260,7 +256,6 @@ def run(browser, url):
     blocked_select.select_option('D')
     assert blocked_select.input_value() == 'A'
     blocked.close()
-    # Table interaction resumes in landscape after the portrait lobby checks.
     page.set_viewport_size({'width': 1280, 'height': 900})
     # One real hand supplies a mid-hand discard, coach feedback and result.
     start_trainer(page, url)
