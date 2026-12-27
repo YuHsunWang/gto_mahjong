@@ -71,6 +71,32 @@ def check(browser, url, take, width, height):
         page.close()
 
 
+def check_leave(browser, url):
+    """The next turns are shown without a feedback screen, so their reply must not
+    draw the table over the lobby once the player has left."""
+    session_id = "win-leave"
+    store_session(session_id)
+    page = browser.new_page(viewport={"width": 844, "height": 390})
+    held = []
+    try:
+        page.goto(url + "/#/lobby")
+        page.evaluate("sid => sessionStorage.setItem('mj-trainer-sid', sid)", session_id)
+        page.goto(url + "/#/trainer")
+        page.reload()
+        page.route("**/act", lambda route: held.append(route))
+        page.get_by_role("button", name="過", exact=True).click(timeout=60000)
+        page.locator(".computing").wait_for(state="attached", timeout=60000)
+        page.get_by_role("link", name="‹ 大廳").click()
+        page.locator(".lobby-card").first.wait_for(timeout=60000)
+        with page.expect_response("**/act", timeout=60000):
+            held[0].continue_()
+        page.wait_for_timeout(300)
+        assert page.locator(".lobby-card").count() and page.locator(".felt").count() == 0, "drawn over the lobby"
+        print("過, then leave: PASS", flush=True)
+    finally:
+        page.close()
+
+
 def main():
     SHOTS.mkdir(exist_ok=True)
     server = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=PORT, log_level="warning"))
@@ -85,6 +111,7 @@ def main():
                 for take in (True, False):
                     for width, height in VIEWPORTS:
                         check(browser, f"http://127.0.0.1:{PORT}", take, width, height)
+                check_leave(browser, f"http://127.0.0.1:{PORT}")
             finally:
                 browser.close()
         print("Win choice: PASS (胡 and 過 at desktop and phone landscape)", flush=True)

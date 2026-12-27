@@ -175,6 +175,7 @@ export function trainerScreen(root) {
 
   // Show the opponents' discards since public event `since`, then the decision.
   async function playTurns(since) {
+    if (left) return;
     frozen = null;
     feedback = null;
     const frames = reducedMotion() ? [] : turnFrames(state.decision, since);
