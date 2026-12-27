@@ -104,6 +104,7 @@ export function trainerScreen(root) {
   async function openTable() {
     const { seed, humanSeat } = nextDeal();
     if (await start(seed, humanSeat, 0)) clearNextSeed();
+    else retry = openTable; // still holds the chosen number, and clears it once dealt
   }
 
   // Returns whether this screen now shows the new hand.

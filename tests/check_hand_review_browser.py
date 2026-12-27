@@ -287,6 +287,8 @@ def run(browser, url, shots):
         frames = play_hand(page, start.value.json()["decision"])
         assert len(frames) > 2, "the hand must have enough decisions to exercise stepping and playback"
         grades = [grade for _, grade in frames]
+        hands = page.evaluate("JSON.parse(localStorage.getItem('mj-stats-v3')).trainer['3-1'].filter(e => e.type === 'hand')")
+        assert len(hands) == 1 and "l" in hands[0], "a hand played through in one tab counts toward the average loss"
         kinds = {grade["kind"] for grade in grades}
         review = assert_review(page, grades, "result")
         colors = review["colors"]

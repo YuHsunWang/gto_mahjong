@@ -228,3 +228,24 @@ test('a hand with a decision this tab never saw stays out of the average loss', 
   assert.equal(summary('trainer', '3-1').hands, 1);
   assert.equal(summary('trainer', '3-1').avgLossPerHand, null, 'a partial loss must not pass for the whole hand');
 });
+
+test('a numbered deal is used once, also when only the retry succeeds', async () => {
+  const { requests } = setup([{ status: 200, body: payload(1, before) }]);
+  await settle();
+  globalThis.sessionStorage = storage();
+  globalThis.window.sessionStorage = sessionStorage;
+  sessionStorage.setItem('mj-next-seed', '77');
+  const replies = [{ status: 500, body: { detail: 'down' } }, { status: 200, body: payload(0, before) }];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    const reply = replies.shift();
+    return { ok: reply.status === 200, status: reply.status, json: async () => structuredClone(reply.body) };
+  };
+  const root = new Element('main');
+  trainerScreen(root);
+  await settle();
+  clickText(root, '再試一次');
+  await settle();
+  assert.deepEqual(requests.slice(1).map((r) => r.body.seed), [77, 77], 'the retry deals the chosen number');
+  assert.equal(sessionStorage.getItem('mj-next-seed'), null, 'and the next table is random again');
+});
