@@ -37,6 +37,7 @@ class Element {
   click() { for (const listener of this.listeners.click || []) listener({}); }
   contains(node) { return node === this || this.children.some(c => c.contains(node)); }
   focus() { document.activeElement = this; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   querySelectorAll(selector) {
     const matches = node => selector.startsWith('.') ? node.className.split(' ').includes(selector.slice(1)) : node.tagName === selector;
@@ -57,7 +58,9 @@ globalThis.document = {
   querySelectorAll: () => [], activeElement: null,
 };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-globalThis.window = { scrollTo() {}, addEventListener() {}, location: { hash: '#/trainer' } };
+// Reduced motion: the next decision appears at once (tests/test_motion.mjs covers the turns).
+globalThis.window = { scrollTo() {}, addEventListener() {}, location: { hash: '#/trainer' },
+  matchMedia: () => ({ matches: true }) };
 globalThis.localStorage = storage();
 globalThis.sessionStorage = storage();
 const { trainerScreen } = await import('../server/static/js/trainer.js');
