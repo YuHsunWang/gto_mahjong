@@ -12,7 +12,6 @@ Run locally with::
 
 from __future__ import annotations
 
-import logging
 import os
 import queue
 import sys
@@ -71,7 +70,6 @@ from taimahjong.quiz import (
     GOOD_DELTA,
     QuizGrade,
     QuizPosition,
-    equivalent_top_pair,
     explain,
     grade,
     prepare_grade,
@@ -110,7 +108,6 @@ async def _lifespan(_app: FastAPI):
 
 app = FastAPI(title="台灣麻將教室 API", lifespan=_lifespan)
 
-_LOGGER = logging.getLogger(__name__)
 _RANDOM = SystemRandom()
 _MAX_SESSIONS = 64
 _MAX_ROLLOUT_WORKERS = 8
@@ -589,8 +586,6 @@ class _TrainerSession:
     feedback: dict[str, Any] | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     precompute: Future | None = None  # grading inputs for ``current``, started early
-    # ``current``'s two leading discards, once extra simulation shows them equally good.
-    equivalent_pair: tuple[int, int] | None = None
 
 
 class _Precomputer:
@@ -601,10 +596,6 @@ class _Precomputer:
     Only the newest job matters in this single-user tool: submitting a job
     cancels the previous one if it has not started yet. A running job cannot
     be interrupted and finishes first.
-
-    ``then`` is optional extra work for the time left. It runs after the
-    future is resolved, so nobody waits for it, and gets a ``stopped`` check
-    that turns true as soon as :meth:`yield_now` or a newer job wants the CPU.
     """
 
     def __init__(self) -> None:
@@ -612,41 +603,28 @@ class _Precomputer:
         self._jobs: queue.SimpleQueue = queue.SimpleQueue()
         self._latest: Future | None = None
         self._thread: threading.Thread | None = None
-        self._stop = threading.Event()
 
-    def yield_now(self) -> None:
-        """Stop the extra work of the current job at its next check."""
-        self._stop.set()
-
-    def submit(self, call, *args, then=None) -> Future:
+    def submit(self, call, *args) -> Future:
         future: Future = Future()
         with self._lock:
-            self._stop.set()
-            self._stop = stop = threading.Event()
             if self._latest is not None:
                 self._latest.cancel()
             self._latest = future
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="trainer-precompute", daemon=True)
                 self._thread.start()
-        self._jobs.put((future, call, args, then, stop))
+        self._jobs.put((future, call, args))
         return future
 
     def _run(self) -> None:
         while True:
-            future, call, args, then, stop = self._jobs.get()
+            future, call, args = self._jobs.get()
             if not future.set_running_or_notify_cancel():
                 continue
             try:
                 future.set_result(call(*args))
             except BaseException as error:  # handed to the request that waits on it
                 future.set_exception(error)
-                continue
-            if then is not None:
-                try:
-                    then(stop.is_set)
-                except Exception:  # optional work: the grade never depends on it
-                    _LOGGER.exception("extra simulation failed")
 
 
 # None turns precomputation off (the endpoint tests do, to keep budgets and
@@ -667,20 +645,10 @@ def _prepare(item: Any, analysis: AnalysisContext):
 
 def _start_precompute(session: _TrainerSession) -> None:
     item = session.current
-    session.equivalent_pair = None
     if _PRECOMPUTER is None or not isinstance(item, (TrainerDecision, TrainerKongDecision, TrainerCallDecision)):
         session.precompute = None
         return
-
-    def compare_top_pair(stopped) -> None:
-        pair = equivalent_top_pair(item.position, session.analysis, stopped)
-        if session.current is item:
-            session.equivalent_pair = pair
-
-    session.precompute = _PRECOMPUTER.submit(
-        _prepare, item, session.analysis,
-        then=compare_top_pair if isinstance(item, TrainerDecision) else None,
-    )
+    session.precompute = _PRECOMPUTER.submit(_prepare, item, session.analysis)
 
 
 def _await_precompute(session: _TrainerSession):
@@ -691,8 +659,6 @@ def _await_precompute(session: _TrainerSession):
     cancelled or failed, the inline call recomputes and reports any error.
     """
     future, session.precompute = session.precompute, None
-    if _PRECOMPUTER is not None:
-        _PRECOMPUTER.yield_now()
     return None if future is None else _wait_for(future)
 
 
@@ -910,13 +876,7 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             # generator — a bad send would terminate the game generator.
             _await_precompute(session)  # fills grade()'s ranking cache
             result = _engine(grade, item.position, request.tile, scheme, analysis)
-            feedback = {
-                "kind": "discard", "chosen_tile": request.tile, **_grade_payload(result),
-                # A pick outside the ranked candidates can join the top pair.
-                "top_pair_equivalent": session.equivalent_pair is not None and (
-                    session.equivalent_pair == tuple(entry.discard for entry in result.ranked[:2])
-                ),
-            }
+            feedback = {"kind": "discard", "chosen_tile": request.tile, **_grade_payload(result)}
             next_item = _engine(_advance_session, session, request.tile)
         elif isinstance(item, TrainerKongDecision):
             if request.action != "kong":

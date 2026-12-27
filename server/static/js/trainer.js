@@ -7,7 +7,7 @@ import { portraitEl } from './coach.js';
 import { clearNextSeed, nextDeal } from './deal.js';
 import { joined, tileEl, tileMark } from './tiles.js';
 import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js';
-import { reviewRailEl, tieLabel, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
+import { reviewRailEl, TIE_LABEL, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeParams } from './scheme.js';
 
@@ -340,7 +340,7 @@ export function trainerScreen(root) {
     timeline.setAttribute('aria-label', '牌譜時間軸');
     const verdicts = history.map(({ feedback: grade }) => choiceIsUnresolved(grade) ? 'unresolved' : grade.verdict);
     const verdictText = (index) => (verdicts[index] === 'unresolved'
-      ? `≈ ${tieLabel(history[index].feedback)}` : VERDICT_LABELS[verdicts[index]] || verdicts[index]);
+      ? TIE_LABEL : VERDICT_LABELS[verdicts[index]] || verdicts[index]);
     const cells = verdicts.map((verdict, index) => {
       const cell = replayButton(String(index + 1), () => jump(index));
       cell.className = `replay-cell ${verdict}`;
