@@ -1,7 +1,7 @@
 // 單手 (quiz) and 殘局 (endgame): one seeded position and one graded discard.
 
 import { post, showError, randomSeed } from './api.js';
-import { feltEl, computingEl, discardHint } from './table.js';
+import { feltEl, computingEl, DISCARD_HINT } from './table.js';
 import { tileMark } from './tiles.js';
 import { reviewRailEl, tileScores } from './feedback.js';
 import { record, summary } from './stats.js';
@@ -19,6 +19,8 @@ export function drillScreen(root, { apiBase, mode, title }) {
   let chosenTile = null;
   let metadata = null;
   let requestId = 0;
+  // A reply that lands after leaving must not draw over the next screen.
+  window.addEventListener('hashchange', () => { requestId += 1; }, { once: true });
 
   function header() {
     const bar = document.createElement('div');
@@ -29,7 +31,8 @@ export function drillScreen(root, { apiBase, mode, title }) {
     back.textContent = '‹ 大廳';
     const heading = document.createElement('h1');
     heading.textContent = title;
-    if (tag) {
+    // The tag is the model's reading, so it waits for the answer.
+    if (tag && phase === 'feedback') {
       const chip = document.createElement('span');
       chip.className = `tag-chip ${tag}`;
       chip.textContent = TAG_LABELS[tag];
@@ -127,8 +130,12 @@ export function drillScreen(root, { apiBase, mode, title }) {
   function render() {
     root.replaceChildren(header());
 
-    if (phase === 'generating' || phase === 'idle') {
+    if (phase === 'generating') {
       root.append(computingEl('出題中…'));
+      return;
+    }
+    if (phase === 'idle') {
+      root.append(hint('這題沒有出成功。'), controls());
       return;
     }
 
@@ -140,7 +147,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
         handOptions: { onDiscard: gradeTile },
       }));
       board.append(
-        hint(discardHint()),
+        hint(DISCARD_HINT),
         controls(),
       );
       root.append(workspace(board));

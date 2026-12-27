@@ -41,25 +41,16 @@ function textEl(className, text) {
   return span;
 }
 
-function showProgress(el, text) {
-  el.textContent = text;
-  el.classList.toggle('played', text !== '還沒練過');
-}
-
-// `progress` is a function, so a new stake can refresh the line in place.
-export function modeCard(mode, index, progress) {
+export function modeCard(mode, index) {
   const link = document.createElement('a');
   link.className = 'lobby-card';
   link.href = mode.hash;
   const copy = document.createElement('span');
   copy.className = 'lobby-card-copy';
-  const stats = textEl('lobby-progress', '');
-  const refresh = () => showProgress(stats, progress());
-  refresh();
-  copy.append(textEl('lobby-name', mode.chars), descEl(mode.desc), stats);
+  copy.append(textEl('lobby-name', mode.chars), descEl(mode.desc));
   link.append(sceneEl(SCENES[index]), copy);
   if (index === 0) link.append(textEl('lobby-start', '開桌'));
-  return { link, refresh };
+  return link;
 }
 
 // A native modal: Esc, the back gesture, a tap outside or the button closes it.

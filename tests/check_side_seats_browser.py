@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from scripts.check_phone_layout import ROOT, wait_for_server
+from scripts.check_phone_layout import ROOT, start_trainer, wait_for_server
 
 
 def fixture(own_melds=False):
@@ -149,9 +149,7 @@ def check(browser, url, width, height, theme, shots):
     page.on('console', lambda message: errors.append(message.text) if message.type == 'error' else None)
     page.add_init_script(f"localStorage.setItem('mj-table-theme', '{theme}');")
     try:
-        page.goto(url + '/#/trainer')
-        page.locator('#tr-seed').fill('1')
-        page.get_by_role('button', name='開始新局').click()
+        start_trainer(page, url)
         page.locator('.felt').wait_for(timeout=60000)
         page.evaluate(RENDER, fixture(own_melds=True))
         page.wait_for_timeout(350)

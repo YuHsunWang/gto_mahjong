@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from scripts.check_phone_layout import ROOT, wait_for_server
+from scripts.check_phone_layout import ROOT, start_trainer, wait_for_server
 from check_hand_review_browser import play_hand
 from check_tile_score_browser import LAYOUT_PROBLEMS
 
@@ -91,7 +91,7 @@ def check_lobby(browser, url):
                 dialog = open_settings(page)
                 dialog.get_by_role('combobox', name='牌桌風格', exact=True).select_option(theme)
                 assert dialog.locator('.home-settings .scheme-toggle button').count() == 2
-                assert dialog.get_by_role('checkbox', name='打牌免確認（一點即切）', exact=True).is_visible()
+                assert dialog.get_by_role('checkbox').count() == 0, 'one way to discard, no switch'
                 assert dialog.evaluate("""(el) => {
                   const box = el.getBoundingClientRect();
                   return el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('button, select, input, label')].every(c => {
@@ -107,9 +107,8 @@ def check_lobby(browser, url):
                 assert cards.count() == 7
                 assert cards.evaluate_all('(cards) => cards.map(c => c.hash)') == ['#/' + route for route, _ in entries]
                 assert page.locator('.lobby-art').count() == 4
-                assert page.locator('.lobby-progress').all_text_contents() == ['還沒練過'] * 4
                 problems = page.evaluate("""() => {
-                  const nodes = [...document.querySelectorAll('.lobby a, .lobby-name, .lobby-desc, .lobby-progress, .lobby-start, .lobby-dock button, .teacher .coach-line, .home-bar button')];
+                  const nodes = [...document.querySelectorAll('.lobby a, .lobby-name, .lobby-desc, .lobby-start, .lobby-dock button, .teacher .coach-line, .home-bar button')];
                   return nodes.filter(el => {
                     const r = el.getBoundingClientRect();
                     return r.left < 0 || r.right > innerWidth + .5 || el.scrollWidth > el.clientWidth + 1;
@@ -172,31 +171,11 @@ def check_lobby(browser, url):
         open_settings(page)
         page.get_by_role('button', name='底5台2', exact=True).click()
         assert page.evaluate("localStorage.getItem('mj-scheme')") == '5-2'
-        checkbox = page.get_by_role('checkbox', name='打牌免確認（一點即切）', exact=True)
-        checkbox.check()
         page.reload()
         open_settings(page)
-        assert checkbox.is_checked()
         assert page.get_by_role('button', name='底5台2', exact=True).get_attribute('class') == 'active'
-        checkbox.uncheck()
-        assert page.evaluate("localStorage.getItem('mj-onetap')") == '0'
-        # Real stats API, including the existing special attack/defense bucket.
-        page.evaluate("""async () => {
-          const {record} = await import('/js/stats.js');
-          const grade = {verdict: 'good', ev_loss: 0, ranking_state: 'clear'};
-          for (const mode of ['trainer', 'quiz', 'endgame']) record(mode, grade);
-          record('attack-defense', grade, 'drill');
-        }""")
-        page.reload()
-        assert page.locator('.lobby-progress').all_text_contents() == ['已答 1，品質 100%'] * 3 + ['已答 1 次選牌，正確率 100%']
-        assert page.locator('.lobby-progress.played').count() == 4
-        # A new stake refreshes the counts behind the dialog and leaves it open.
-        open_settings(page)
-        page.get_by_role('button', name='底3台1', exact=True).click()
-        assert dialog.is_visible()
-        assert page.locator('.lobby-progress').all_text_contents() == ['還沒練過'] * 3 + ['已答 1 次選牌，正確率 100%']
         assert not errors, errors
-        print('Lobby: PASS (7 routes × click/Enter × A/B/C/D; 320/390/1280px; Tab order, progress, settings dialog; console errors=0)', flush=True)
+        print('Lobby: PASS (7 routes × click/Enter × A/B/C/D; 320/390/1280px; Tab order, settings dialog; console errors=0)', flush=True)
     finally:
         context.close()
 
@@ -284,12 +263,9 @@ def run(browser, url):
     # Table interaction resumes in landscape after the portrait lobby checks.
     page.set_viewport_size({'width': 1280, 'height': 900})
     # One real hand supplies a mid-hand discard, coach feedback and result.
-    page.evaluate("localStorage.setItem('mj-onetap', '1')")
-    page.goto(url + '/#/trainer')
-    page.locator('#tr-seed').fill('1')
-    page.get_by_role('button', name='開始新局').click()
+    start_trainer(page, url)
     page.locator('.seat--bottom .handrow button.tile').first.wait_for(timeout=180000)
-    page.locator('.seat--bottom .handrow button.tile').first.click()
+    page.locator('.seat--bottom .handrow button.tile').first.dblclick()
     page.locator('.tile-score').first.wait_for(timeout=180000)
     # Advance three turns so the capture has live rivers as well as feedback.
     for _ in range(3):
@@ -297,7 +273,7 @@ def run(browser, url):
         page.locator('.seat--bottom .handrow button.tile, .callbar .call-btn.pass').first.wait_for(timeout=180000)
         passing = page.locator('.callbar .call-btn.pass')
         target = passing.first if passing.count() else page.locator('.seat--bottom .handrow button.tile').first
-        target.click()
+        target.click(click_count=1 if passing.count() else 2)
         page.get_by_role('button', name='▶').wait_for(timeout=180000)
     assert page.locator('.review-rail .current-decision').count()
     for theme in 'ABCD':

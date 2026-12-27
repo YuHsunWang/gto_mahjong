@@ -11,7 +11,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from scripts.check_phone_layout import wait_for_server
+from scripts.check_phone_layout import start_trainer, wait_for_server
 
 
 VIEWPORTS = ((1440, 900), (844, 390), (740, 360), (667, 375))
@@ -166,7 +166,7 @@ def play_hand(page, decision=None):
         passing = page.locator(".callbar .call-btn.pass")
         target = passing.first if passing.count() else page.locator(".seat--bottom .handrow button.tile").first
         with page.expect_response(lambda response: response.url.endswith("/act"), timeout=LONG) as act:
-            target.click()
+            target.click(click_count=1 if passing.count() else 2)
         response = act.value.json()
         frames.append((decision, response["feedback"]))
         decision = response["decision"]
@@ -276,18 +276,19 @@ def run(browser, url, shots):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.add_init_script("localStorage.setItem('mj-onetap', '1'); localStorage.setItem('mj-scheme', '3-1');")
-        page.goto(f"{url}/#/trainer")
+        page.add_init_script("localStorage.setItem('mj-scheme', '3-1');")
+        page.goto(url)
         call = page.evaluate(CALL_TIE)
         assert call["tied"]["rule"] and "unresolved" in call["tied"]["cls"].split() \
             and call["tied"]["badge"].startswith("≈") and "模型領先" not in call["tied"]["badge"], call
         assert not call["clear"]["rule"] and "unresolved" not in call["clear"]["cls"].split(), call
-        page.locator("#tr-seed").fill(str(SEED))
         with page.expect_response(lambda response: response.url.endswith("/api/trainer/new"), timeout=LONG) as start:
-            page.get_by_role("button", name="開始新局").click()
+            start_trainer(page, url, SEED)
         frames = play_hand(page, start.value.json()["decision"])
         assert len(frames) > 2, "the hand must have enough decisions to exercise stepping and playback"
         grades = [grade for _, grade in frames]
+        hands = page.evaluate("JSON.parse(localStorage.getItem('mj-stats-v3')).trainer['3-1'].filter(e => e.type === 'hand')")
+        assert len(hands) == 1 and "l" in hands[0], "a hand played through in one tab counts toward the average loss"
         kinds = {grade["kind"] for grade in grades}
         review = assert_review(page, grades, "result")
         colors = review["colors"]
