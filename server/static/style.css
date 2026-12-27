@@ -1150,15 +1150,29 @@ details.evwrap summary {
   padding: 5svh max(4vw, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(4vw, env(safe-area-inset-left));
 }
 .teacher { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.teacher > .coach-portrait {
+.teacher > .coach-pose {
   position: absolute;
   top: 2%;
   left: 50%;
   width: auto;
   height: min(160%, 98vw);
   transform: translateX(-50%);
-  filter: drop-shadow(5px 10px 13px #0d184355);
 }
+.coach-pose { aspect-ratio: 1 / 2; opacity: 0; }
+.coach-pose.ready { opacity: 1; transition: opacity 140ms linear; }
+.coach-pose > div, .coach-pose img { position: absolute; }
+.coach-pose > div { inset: 0; }
+/* Drawn a little taller; this puts both pairs of eyes and both sashes level. */
+.coach-pose[data-coach="long-tailed-tit"] > div { top: 2.6%; bottom: -2.6%; }
+.pose-body { transform-origin: 50% 100%; animation: pose-breathe 4.2s ease-in-out infinite alternate; }
+.pose-head { transform-origin: 49% 25%; animation: pose-head 6.4s ease-in-out infinite alternate; }
+.coach-pose img { animation: pose-sway var(--beat) ease-in-out var(--phase) infinite alternate; }
+.coach-pose [data-layer="eyes-closed"] { opacity: 0; animation: pose-blink 4.8s linear infinite; }
+@keyframes pose-breathe { to { transform: scaleY(1.005); } }
+@keyframes pose-head { from { transform: rotate(-.7deg); } to { transform: translateY(.2%) rotate(.7deg); } }
+@keyframes pose-sway { from { transform: rotate(calc(var(--sway) * -1)); } to { transform: rotate(var(--sway)); } }
+@keyframes pose-blink { 0%, 95% { opacity: 0; } 96%, 98.6% { opacity: 1; } 99.5%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .coach-pose, .coach-pose > div, .coach-pose img { animation: none !important; transition: none !important; } }
 .coach-line { margin: 0; font-weight: 700; }
 .teacher > .coach-line {
   position: absolute;
@@ -1335,7 +1349,7 @@ details.evwrap summary {
 @media (max-width: 1000px) and (min-height: 561px) {
   .lobby { grid-template-rows: auto; align-content: start; gap: 16px; padding: 0 max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
   .teacher { position: relative; inset: auto; height: 250px; margin-bottom: -16px; }
-  .teacher > .coach-portrait { top: 10px; left: 0; height: 480px; transform: none; }
+  .teacher > .coach-pose { top: 10px; left: 0; height: 480px; transform: none; }
   .teacher > .coach-line { bottom: 60px; left: 212px; max-width: calc(100% - 212px); padding: 10px 14px; font-size: 17px; transform: none; }
   .lobby-modes { grid-template: 330px / repeat(3, minmax(0, 1fr)); gap: 12px; align-self: start; height: auto; max-height: none; }
   .lobby-card { grid-column: auto; }
@@ -1354,7 +1368,7 @@ details.evwrap summary {
 }
 @media (max-width: 359px) and (min-height: 561px) {
   .teacher { height: 210px; }
-  .teacher > .coach-portrait { left: -22px; height: 400px; }
+  .teacher > .coach-pose { left: -22px; height: 400px; }
   .teacher > .coach-line { left: 158px; max-width: calc(100% - 158px); padding: 8px 10px; font-size: 16px; }
   .lobby-dock { gap: 6px; }
   .lobby-dock > * { flex: 1 1 auto; padding: 0 4px; font-size: 14px; }
