@@ -203,7 +203,7 @@ test('the average loss per hand leaves out a hand that was never finished', asyn
   const lossy = { ...grade, verdict: 'mistake', ev_loss: 2 };
   const { root } = setup([
     { status: 200, body: payload(1, before) },
-    { status: 200, body: payload(2, outcome, { feedback: lossy }) },
+    { status: 200, body: payload(2, outcome, { feedback: lossy, scorecard: { decisions: 1 } }) },
   ]);
   // Decisions of an earlier hand the player walked away from.
   const { record, summary } = await import('../server/static/js/stats.js');
@@ -212,4 +212,20 @@ test('the average loss per hand leaves out a hand that was never finished', asyn
   assert.equal(summary('trainer', '3-1').loss, 11);
   assert.equal(summary('trainer', '3-1').hands, 1);
   assert.equal(summary('trainer', '3-1').avgLossPerHand, 2);
+});
+
+test('a hand with a decision this tab never saw stays out of the average loss', async () => {
+  const lossy = { ...grade, verdict: 'mistake', ev_loss: 1 };
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, after, { feedback: lossy, scorecard: { decisions: 1 } }) },
+    { status: 409, body: { detail: 'stale step' } }, // another tab played on to the end
+    { status: 200, body: payload(9, outcome, { scorecard: { decisions: 5 } }) },
+  ]);
+  await settle(); discard(root); await settle();
+  clickText(root, '下一手 ▶');
+  discard(root); await settle();
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(summary('trainer', '3-1').hands, 1);
+  assert.equal(summary('trainer', '3-1').avgLossPerHand, null, 'a partial loss must not pass for the whole hand');
 });
