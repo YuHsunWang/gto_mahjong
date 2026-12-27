@@ -104,6 +104,7 @@ export function trainerScreen(root) {
   async function openTable() {
     const { seed, humanSeat } = nextDeal();
     if (await start(seed, humanSeat, 0)) clearNextSeed();
+    else retry = openTable; // still holds the chosen number, and clears it once dealt
   }
 
   // Returns whether this screen now shows the new hand.
@@ -132,10 +133,12 @@ export function trainerScreen(root) {
   }
 
   // The hand's own loss goes in with its result, so an abandoned hand never
-  // counts. Without a kept record of the hand there is no loss to store.
+  // counts. A lost reply or another tab can leave decisions out of this tab's
+  // record; then the loss is unknown and stays out of the average.
   function recordHand() {
+    const complete = history.length === state.scorecard?.decisions;
     recordOutcome('trainer', state.session_id, state.scheme.id,
-      history.length ? handSummary(history.map((item) => item.feedback)).loss : null);
+      complete ? handSummary(history.map((item) => item.feedback)).loss : null);
   }
 
   async function resume() {
