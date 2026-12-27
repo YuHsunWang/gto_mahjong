@@ -80,13 +80,8 @@ def verdict_class(grade):
     return "unresolved" if _tied(grade) else grade["verdict"]
 
 
-def tie_label(grade):
-    small = grade["ranking_state"] == "marginal" or grade.get("top_pair_equivalent")
-    return "都可以" if small else "無法區分"
-
-
 def expected_pill(grade):
-    return f"≈ {tie_label(grade)}" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
+    return "≈ 差不多" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
 
 
 READ_REVIEW = """() => {

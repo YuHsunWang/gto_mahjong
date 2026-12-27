@@ -1,12 +1,9 @@
 """MJ-011 mergeable moments and paired EV uncertainty."""
 
-from types import SimpleNamespace
-
 import pytest
 
 from server import api
 from taimahjong import quiz
-from taimahjong.analysis import AnalysisContext
 from taimahjong.ev import EVRankEntry, paired_delta_moments, ev_rank
 from taimahjong.moments import (
     ClusteredSampleMoments,
@@ -443,44 +440,3 @@ def test_event_means_pool_across_trials_rather_than_averaging_marginals():
 
     assert pooled == pytest.approx((0.9 * -10.0 + 0.1 * -30.0) / 1.0)
     assert pooled != pytest.approx(naive)
-
-
-def _pair_check(monkeypatch, gaps, stopped=lambda: False):
-    """Run the extra comparison with scripted (mean, standard error) samples."""
-    ranked = (SimpleNamespace(discard=4), SimpleNamespace(discard=7))
-    samples = iter(gaps)
-    used = []
-
-    def refine(position, tile, sims, *, analysis, seed_offset):
-        used.append(seed_offset)
-        return SimpleNamespace(discard=tile)
-
-    def gap(first, second):
-        if first is ranked[0]:
-            return SimpleNamespace(crosses_zero=True)
-        mean, error = next(samples)
-        return SimpleNamespace(mean=mean, standard_error=error)
-
-    monkeypatch.setattr(quiz, "_rank", lambda position, analysis: ranked)
-    monkeypatch.setattr(quiz, "_refine", refine)
-    monkeypatch.setattr(quiz, "paired_delta_moments", gap)
-    result = quiz.equivalent_top_pair(None, AnalysisContext(), stopped)
-    return result, used
-
-
-def test_extra_samples_call_a_pair_equal_only_when_the_gap_is_known_to_be_small(monkeypatch):
-    # GOOD_DELTA is 0.3: a noisy small mean is unknown, not equal.
-    assert _pair_check(monkeypatch, [(0.02, 0.1)] * 2)[0] == (4, 7)
-    assert _pair_check(monkeypatch, [(0.02, 1.0)] * quiz.TOP_PAIR_SLICES)[0] is None
-    result, used = _pair_check(monkeypatch, [(1.0, 0.1)])
-    assert result is None and len(used) == 2, "a clearly large gap ends the search"
-
-
-def test_extra_samples_are_independent_of_each_other_and_of_the_ranking(monkeypatch):
-    _, used = _pair_check(monkeypatch, [(0.0, 1.0)] * quiz.TOP_PAIR_SLICES)
-    assert 0 not in used and len(set(used)) == quiz.TOP_PAIR_SLICES
-    assert used[::2] == used[1::2], "both discards of a sample share its random worlds"
-
-
-def test_extra_samples_stop_when_the_player_answers(monkeypatch):
-    assert _pair_check(monkeypatch, [], stopped=lambda: True) == (None, [])

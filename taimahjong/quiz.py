@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from math import sqrt
 from typing import Callable, TypeVar
 
 from .analysis import AnalysisContext, DEFAULT_ANALYSIS_CONTEXT
@@ -32,7 +31,7 @@ from .ev import (
     paired_delta_moments,
     remaining_draws,
 )
-from .moments import CI95_Z, SampleMoments
+from .moments import SampleMoments
 from .scoring import DEFAULT_SCHEME, ScoringScheme, WinContext
 from .selfplay import DEALER_SEAT, DecisionSnapshot, _cached_shanten, play_game
 from .shanten import shanten
@@ -562,12 +561,10 @@ def _refine(
     sims: int,
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
-    seed_offset: int = 0,
 ) -> EVRankEntry:
     """Re-estimate one discard at ``sims`` sims, sharing the ranking's CRN base
     seed so the best/chosen difference stays variance-reduced while additional
-    trials reduce the within-hidden-world wall component of Monte Carlo error.
-    A ``seed_offset`` asks for an independent sample instead."""
+    trials reduce the within-hidden-world wall component of Monte Carlo error."""
     context = _analysis_context(scheme, analysis)
     return evaluate_discard(
         position.hand,
@@ -577,56 +574,12 @@ def _refine(
         len(position.own_melds) + len(position.own_kongs),
         position.draws_remaining,
         sims,
-        _evaluation_seed(position) + seed_offset,
+        _evaluation_seed(position),
         _score_template(position),
         calibration=context.calibration.calibration,
         opponent_shanten=context.calibration.opponent_shanten,
         scheme=context.game.scheme,
     )
-
-
-# Fresh samples for :func:`equivalent_top_pair`, each REFINE_SIMS long.
-TOP_PAIR_SLICES = 8
-_TOP_PAIR_SEED_STEP = 6_700_417
-
-
-def equivalent_top_pair(
-    position: QuizPosition,
-    analysis: AnalysisContext,
-    stopped: Callable[[], bool] = lambda: False,
-) -> tuple[int, int] | None:
-    """The two leading discards, if more simulation shows they are as good.
-
-    The displayed ranking is usually too short to tell "no real difference"
-    from "cannot tell". This adds independent samples of the same pair until
-    the whole 95% interval of their gap is smaller than what the verdicts call
-    a loss, or that has become impossible, ``stopped`` says the player has
-    moved on, or the budget ends. It decides only the wording of an unresolved
-    pair: the ranking, the verdict and the score never read it.
-    """
-    ranked = _rank(position, analysis=analysis)
-    if len(ranked) < 2 or paired_delta_moments(ranked[0], ranked[1]).crosses_zero is False:
-        return None
-    limit = scaled_threshold(GOOD_DELTA, analysis.game.scheme)
-    total = variance = 0.0
-    for count in range(1, TOP_PAIR_SLICES + 1):
-        if stopped():
-            return None
-        gap = paired_delta_moments(*(
-            _refine(position, entry.discard, REFINE_SIMS, analysis=analysis,
-                    seed_offset=count * _TOP_PAIR_SEED_STEP)
-            for entry in ranked[:2]
-        ))
-        if gap.standard_error is None:
-            return None
-        total += gap.mean
-        variance += gap.standard_error ** 2
-        size, margin = abs(total) / count, CI95_Z * sqrt(variance) / count
-        if count > 1 and size + margin < limit:
-            return ranked[0].discard, ranked[1].discard
-        if size - margin > limit:
-            return None
-    return None
 
 
 def prepare_grade(
