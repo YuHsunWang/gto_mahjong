@@ -1,8 +1,8 @@
 """The coach follows the verdict, and choosing the other coach changes no score.
 
 Run: PYTHONPATH=. python tests/check_coach_browser.py
-Every live mode is graded once, then replayed with identical API responses for
-the other coach: outside her picture and her line, the two rails must be equal.
+Every mode with a verdict is graded once, then replayed with identical API responses for
+the other coach: outside her picture, the two rails must be equal.
 """
 
 import subprocess
@@ -44,7 +44,6 @@ COMPONENTS = """async () => {
       if (portraits[0].dataset.expression !== face) throw Error('wrong face: ' + what + portraits[0].dataset.expression);
       if (portraits[0].getAttribute('src') !== `assets/anime/${coach.id}/${face}.webp`) throw Error('wrong picture: ' + what);
       if (portraits[0].getAttribute('alt') !== '') throw Error('decorative portrait is announced');
-      if (rail.querySelector('.coach-line').textContent !== coach.lines[face]) throw Error('wrong line: ' + what);
       checked += 1;
     }
     for (const verdict of [undefined, '', 'unresolved']) {
@@ -66,7 +65,7 @@ LAYOUT = """() => {
   if (!portrait.complete || !portrait.naturalWidth) issues.push('picture did not load');
   if (!box.width || !portrait.checkVisibility()) issues.push('hidden coach');
   if (box.left < verdict.left - .5 || box.right > verdict.right + .5) issues.push('coach leaves her panel');
-  for (const node of portrait.parentElement.querySelectorAll('.text, .delta, .coach-line, .badge')) {
+  for (const node of portrait.parentElement.querySelectorAll('.text, .delta, .badge')) {
     const r = node.getBoundingClientRect();
     if (!r.width) continue;
     if (r.left < box.right - .5) issues.push('coach covers ' + node.className);
@@ -79,7 +78,7 @@ LAYOUT = """() => {
 # What the rail says, without the coach.
 SCORES = """() => {
   const rail = document.querySelector('.review-rail').cloneNode(true);
-  rail.querySelectorAll('.coach-line, .coach-portrait').forEach(node => node.remove());
+  rail.querySelectorAll('.coach-portrait').forEach(node => node.remove());
   return rail.innerHTML + [...document.querySelectorAll('.tile-score')].map(node => node.outerHTML).join('');
 }"""
 
@@ -94,19 +93,10 @@ def exercise(page, url, mode):
     # She stays out of the way until the tile is down.
     assert page.locator(".coach-portrait").count() == 0, f"{mode}: coach shown before the answer"
     tiles.first.dblclick()
-    if mode == "attack-defense":
-        page.get_by_text("② 選防守牌", exact=False).wait_for()
-        assert page.locator(".coach-portrait").count() == 0
-        tiles.last.dblclick()
-        page.get_by_role("heading", name="作答結果").wait_for()
-    else:
-        page.locator(".current-decision .verdict").wait_for(timeout=180000)
+    page.locator(".current-decision .verdict").wait_for(timeout=180000)
 
 
 def expected_face(mode, responses):
-    if mode == "attack-defense":
-        grade = next(body for url, body in responses.items() if url.endswith("/attack-defense/grade"))["grade"]
-        return ("mistake", "inaccuracy", "best")[grade["attack"]["correct"] + grade["defense"]["correct"]]
     payload = next(body for url, body in responses.items() if url.endswith(("/grade", "/act")))
     grade = payload.get("grade", payload.get("feedback"))
     chosen = grade.get("chosen_tile", grade.get("chosen", {}).get("discard"))
@@ -181,6 +171,32 @@ def check_motion(browser, url):
     print("Motion: PASS (layers sway; reduced motion stands still, eyes open)", flush=True)
 
 
+def check_clear_view(browser, url):
+    """Nothing in the lobby covers her, and she covers nothing a player taps."""
+    overlaps = """() => {
+      const her = [...document.querySelectorAll('.teacher .coach-pose img')].map(el => el.getBoundingClientRect());
+      return [...document.querySelectorAll('.lobby-card, .lobby-dock > *')].filter(el => {
+        const box = el.getBoundingClientRect();
+        return her.some(r => r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top);
+      }).map(el => el.textContent);
+    }"""
+    for width, height in ((740, 360), (844, 390), (932, 430), (1280, 720), (1920, 950)):
+        for coach in COACHES:
+            context = browser.new_context(viewport={"width": width, "height": height})
+            context.add_init_script(f"localStorage.setItem('mj-coach', '{coach}');")
+            page = context.new_page()
+            try:
+                page.goto(url)
+                check_pose(page.locator(".teacher > .coach-pose.ready"), coach)
+                assert page.evaluate(overlaps) == [], (width, height, coach)
+                assert page.evaluate("document.documentElement.scrollHeight <= innerHeight"), (width, height)
+                page.wait_for_timeout(300)  # past her fade-in
+                page.screenshot(path=str(SHOTS / f"lobby-{coach}-{width}.png"))
+            finally:
+                context.close()
+    print("Clear view: PASS (both coaches, 5 sizes)", flush=True)
+
+
 def check_picker(browser, url):
     """The lobby choice is a real radio group, survives a reload, and never needs storage."""
     context = browser.new_context(viewport={"width": 1280, "height": 900})
@@ -194,12 +210,9 @@ def check_picker(browser, url):
         pose = page.locator(".teacher > .coach-pose.ready")
         assert first.is_checked()
         first.focus()
-        line = page.locator(".teacher .coach-line")
-        before = line.text_content()
         page.keyboard.press("ArrowRight")
         assert second.is_checked()
         check_pose(pose, "long-tailed-tit")
-        assert line.text_content() != before
         assert second.evaluate(
             "el => parseFloat(getComputedStyle(el.closest('label')).outlineWidth) >= 2"), "no focus ring"
         page.keyboard.press("Escape")
@@ -208,9 +221,6 @@ def check_picker(browser, url):
         opener.click()
         assert second.is_checked()
         check_pose(pose, "long-tailed-tit")
-        page.goto(url + "/#/lessons")
-        greeting = page.locator(".lessons-welcome .coach-portrait")
-        assert greeting.get_attribute("src") == "assets/anime/long-tailed-tit/greeting.webp"
         page.evaluate("localStorage.setItem('mj-coach', 'nobody')")
         page.goto(url)
         page.reload()
@@ -227,7 +237,7 @@ def check_picker(browser, url):
         blocked.locator(".coach-picker label").nth(1).click()
         check_pose(blocked.locator(".teacher > .coach-pose.ready"), "long-tailed-tit")
         assert not errors, errors
-        print("Picker: PASS (keyboard, reload, lessons, unknown id, blocked storage)", flush=True)
+        print("Picker: PASS (keyboard, reload, unknown id, blocked storage)", flush=True)
     finally:
         context.close()
 
@@ -261,7 +271,8 @@ def main():
                 page.close()
                 check_picker(browser, url)
                 check_motion(browser, url)
-                for mode in ("quiz", "trainer", "attack-defense", "endgame"):
+                check_clear_view(browser, url)
+                for mode in ("quiz", "trainer", "endgame"):
                     check_mode(browser, url, mode)
             finally:
                 browser.close()

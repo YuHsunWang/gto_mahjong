@@ -107,3 +107,10 @@ export function parseCompact(text) {
   }
   return consumed === cleaned.replace(/\s/g, '').length ? tiles : null;
 }
+
+// The engine names a scoring item in both languages: "dealer streak x2 (連莊拉莊)".
+export function taiName(name) {
+  const chinese = name.match(/[（(]([^（()）]+)[）)]/);
+  const times = name.match(/ x(\d+) /);
+  return chinese ? chinese[1] + (times ? ` ×${times[1]}` : '') : name;
+}

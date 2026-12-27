@@ -41,7 +41,7 @@ test('no lesson spells out a tile', () => {
   const lessons = JSON.parse(readFileSync(new URL('../data/reference/lessons/lessons.json', import.meta.url), 'utf8'));
   let drawn = 0;
   for (const lesson of lessons) {
-    for (const text of [lesson.subtitle, lesson.question, lesson.answer, ...lesson.points, ...(lesson.options ?? []).map((o) => o.label)]) {
+    for (const text of [lesson.subtitle ?? '', lesson.question, lesson.answer, ...lesson.points, ...(lesson.options ?? []).map((o) => o.label)]) {
       const parts = tileProse(text);
       drawn += parts.filter((part) => typeof part !== 'string').length;
       assert.doesNotMatch(parts.filter((part) => typeof part === 'string').join('|'), /[一二三四五六七八九\d] ?[萬筒條]/, lesson.id);

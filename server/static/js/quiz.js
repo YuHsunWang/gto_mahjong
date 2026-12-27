@@ -113,7 +113,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     if (phase === 'feedback') {
       const retry = document.createElement('button');
       retry.className = 'btn';
-      retry.textContent = '重出這題';
+      retry.textContent = '重練';
       retry.addEventListener('click', () => generate(seed));
       row.append(retry);
     }
@@ -150,7 +150,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
       return;
     }
     if (phase === 'idle') {
-      root.append(hint('這題沒有出成功。'), controls());
+      root.append(hint('出題失敗'), controls());
       return;
     }
 

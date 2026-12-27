@@ -71,8 +71,8 @@ test('analysis scope states actual coverage and limits the ranking', () => {
   });
   assert.match(screened, /已正式評估 6\/12 種合法打牌/);
   assert.match(screened, /僅在已評估候選中排名/);
-  assert.match(screened, /pilot 信賴界篩選後.*倖存候選.*點估計前 K/);
-  assert.match(screened, /不足 K 時.*全部候選.*點估計前 K/);
+  assert.match(screened, /初篩後取估值前 K 名/);
+  assert.match(screened, /不足時改從全部取前 K 名/);
   assert.match(screened, /防守首打/);
   assert.match(screened, /不含另列防守策略/);
   assert.match(screened, /可勾選「評估全部合法打牌」/);
@@ -90,6 +90,6 @@ for (const [evaluated, legal] of [[1, 1], [5, 5], [12, 12]]) {
       selection_method: 'all_legal_discards', candidate_scope: 'confidence_bound_screened',
     });
     assert.match(scope, /全部合法打牌/);
-    assert.doesNotMatch(scope, /未評估牌|可勾選|信賴界|pilot/);
+    assert.doesNotMatch(scope, /未評估牌|可勾選|初篩/);
   });
 }

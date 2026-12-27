@@ -72,19 +72,19 @@ def test_risk_thirds_including_boundary_ties(risks, expected):
 
 
 @pytest.mark.parametrize("wall, shanten, strategy, verdict", [
-    (9, 0, "keep_safe", "已經聽牌：不要拆聽，能聽的牌裡打最安全的"),
-    (9, 1, "fold", "該下車，之後一路打安全牌"),
-    (9, 2, "fold", "該下車，之後一路打安全牌"),
+    (9, 0, "keep_safe", "保持聽牌，打最安全的牌"),
+    (9, 1, "fold", "棄攻，持續防守"),
+    (9, 2, "fold", "棄攻，持續防守"),
     (10, 0, "attack", "該進攻"),
     (10, 1, "keep_safe", "不拆一向聽，挑安全的打"),
-    (10, 2, "fold", "該下車，之後一路打安全牌"),
+    (10, 2, "fold", "棄攻，持續防守"),
     (19, 0, "attack", "該進攻"),
     (19, 1, "keep_safe", "不拆一向聽，挑安全的打"),
-    (19, 2, "fold", "該下車，之後一路打安全牌"),
+    (19, 2, "fold", "棄攻，持續防守"),
     (20, 0, "attack", "該進攻"),
     (20, 1, "attack", "該進攻"),
     (20, 2, "attack", "該進攻"),
-    (0, 1, "fold", "該下車，之後一路打安全牌"),
+    (0, 1, "fold", "棄攻，持續防守"),
     (58, 2, "attack", "該進攻"),
 ])
 def test_verdict_wall_shanten_boundaries_and_engine_recommendation(wall, shanten, strategy, verdict):

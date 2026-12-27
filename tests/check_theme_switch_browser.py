@@ -75,7 +75,7 @@ def check_lobby(browser, url):
     entries = [
         ('trainer', '整場實戰'), ('quiz', '單手練習'), ('endgame', '殘局練習'),
         ('attack-defense', '攻守練習'), ('lessons', '教學'),
-        ('score', '算台'), ('analyze', '打牌分析'),
+        ('score', '算台'), ('analyze', '分析'),
     ]
     errors = []
     context = browser.new_context(viewport={'width': 1280, 'height': 900})
@@ -108,7 +108,7 @@ def check_lobby(browser, url):
                 assert cards.evaluate_all('(cards) => cards.map(c => c.hash)') == ['#/' + route for route, _ in entries]
                 assert page.locator('.lobby-art').count() == 4
                 problems = page.evaluate("""() => {
-                  const nodes = [...document.querySelectorAll('.lobby a, .lobby-name, .lobby-desc, .lobby-start, .lobby-dock button, .teacher .coach-line, .home-bar button')];
+                  const nodes = [...document.querySelectorAll('.lobby a, .lobby-name, .lobby-desc, .lobby-start, .lobby-dock button, .home-bar button')];
                   return nodes.filter(el => {
                     const r = el.getBoundingClientRect();
                     return r.left < 0 || r.right > innerWidth + .5 || el.scrollWidth > el.clientWidth + 1;
@@ -122,8 +122,8 @@ def check_lobby(browser, url):
                 assert len({box['x'] for box in others}) == 1
                 if width == 1280:
                     # She stands between the full game and the three drills, and nothing needs scrolling.
-                    line = page.locator('.teacher .coach-line').bounding_box()
-                    assert first['right'] < line['x'] and line['x'] + line['width'] < others[0]['x']
+                    her = page.locator('.teacher').bounding_box()
+                    assert first['right'] <= her['x'] + 1 and her['x'] + her['width'] <= others[0]['x'] + 1
                     assert abs(first['y'] - others[0]['y']) < 1 and abs(first['bottom'] - others[-1]['bottom']) < 1
                     assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
                 else:

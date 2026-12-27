@@ -307,6 +307,6 @@ format = "json"
 owner = "taimahjong.lessons"
 regeneration_command = "not applicable: hand-written lessons; verify with PYTHONPATH=. python3 -m pytest -q tests/test_lessons.py"
 primary_key = "id"
-schema = ["id", "title", "subtitle", "kind", "hand", "question", "answer", "points", "recommend or options", "danger: seed, seat, turn, drawn_tile, wall_remaining, own_river, own_melds, opponents"]
+schema = ["id", "title", "subtitle (optional)", "kind", "hand", "question", "answer", "points", "recommend or options", "danger: seed, seat, turn, drawn_tile, wall_remaining, own_river, own_melds, opponents"]
 update_frequency = "manual, engine-agreement test-gated"
 reproducible_from_recorded_seed = true

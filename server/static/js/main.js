@@ -35,12 +35,12 @@ function tableThemeControl() {
 
 // Lobby order also defines the native keyboard focus order.
 const MODES = [
-  { hash: '#/trainer', chars: '整場', desc: '打一局，邊打邊學' },
-  { hash: '#/quiz', chars: '單手', desc: '只考關鍵一手' },
-  { hash: '#/endgame', chars: '殘局', desc: '快摸完了，衝或守' },
-  { hash: '#/attack-defense', chars: '攻守', desc: '同一手，攻守各選一張' },
+  { hash: '#/trainer', chars: '整場' },
+  { hash: '#/quiz', chars: '單手' },
+  { hash: '#/endgame', chars: '殘局' },
+  { hash: '#/attack-defense', chars: '攻守', desc: '攻守各選一張' },
 ];
-const DOCK = [['#/lessons', '教學'], ['#/score', '算台'], ['#/analyze', '打牌分析']];
+const DOCK = [['#/lessons', '教學'], ['#/score', '算台'], ['#/analyze', '分析']];
 
 function homeScreen(root) {
   const bar = document.createElement('header');
@@ -77,9 +77,9 @@ function homeScreen(root) {
   footnote.className = 'footnote';
   let legacyStats = false;
   try { legacyStats = hasLegacyStats(); } catch (_) {}
-  footnote.textContent = '整場、單手和殘局把牌局模擬到結束，依模型的預期淨得分排序；P(胡牌)、P(流局)與胡牌值只作解讀。'
-    + '校準資料只來自內建機器人，不代表真人牌局；缺少校準資料時改用簡化估計，牌桌的「分數是怎麼算的」會寫明。'
-    + '接近聽牌且評分接近門檻時，模型可能增加模擬次數；標示「邊緣」時，結果仍可能受抽樣影響。'
+  footnote.textContent = '整場、單手、殘局以模擬至終局的預期淨得分排名；胡牌率、流局率、胡牌值僅供參考。'
+    + '僅用內建機器人校準，不代表真人牌局；缺資料時改用簡化估計。'
+    + '近聽且接近評分門檻時可能加跑模擬；「邊緣」仍有抽樣誤差。'
     + '本桌無花牌。'
     + (legacyStats ? '舊版未標底台的紀錄未計入。' : '');
   details.append(summaryEl, footnote);

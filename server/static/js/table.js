@@ -385,7 +385,7 @@ export function handEl(handCounts, {
   return row;
 }
 
-export const DISCARD_HINT = '點牌選取，再點同一張打出';
+export const DISCARD_HINT = '點牌，再點同張打出';
 
 // `content` is text, or a list mixing text with drawn tiles.
 export function computingEl(content) {

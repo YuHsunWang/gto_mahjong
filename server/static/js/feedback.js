@@ -13,7 +13,7 @@ export function publicEvidenceEl(decision) {
     el.append(...content);
     return el;
   };
-  const section = railDetailsEl('逐家公開證據', line('只核對該家報聽後，還留在自己牌河裡的同一張牌；不代表對其他家安全。'));
+  const section = railDetailsEl('各家牌河依據', line('只核對該家報聽後，還留在自己牌河裡的同一張牌；不代表對其他家安全。'));
   section.className += ' public-evidence';
   if (source?.complete === true && source.source === 'trainer_public_v1') {
     section.title = `公開來源 ${source.scope} · 截止 #${source.cutoff}`;
@@ -132,9 +132,9 @@ function mistakeLabelEl(grade) {
   const el = document.createElement('div');
   el.className = 'note mistake-label';
   const name = document.createElement('b');
-  name.textContent = `觀念判讀：${text}`;
+  name.textContent = text;
   const rest = document.createElement('span');
-  rest.textContent = `（信心 ${fixed(label.confidence)}）——概念分類供參考，排名與預期淨得分仍以模型估計為準。`;
+  rest.textContent = `（信心 ${fixed(label.confidence)}，僅供參考）`;
   el.append(name, rest);
   return el;
 }
@@ -146,7 +146,7 @@ function lessonLinkEl(grade) {
   el.className = 'note lesson-link';
   const link = document.createElement('a');
   link.href = `#/lessons/${encodeURIComponent(lesson.id)}`;
-  link.textContent = `去看這一課：${lesson.title}`;
+  link.textContent = `教學：${lesson.title}`;
   el.append(link);
   return el;
 }
@@ -225,7 +225,7 @@ function localizeExplain(explain) {
     .replace('Discard  Net EV  P(win)  E[win value]  E[loss]', '打牌  預期淨得分  P(胡牌)  平均胡牌值  預期損失')
     .replace(/^Best (.+?): /gm, '模型領先牌 $1：')
     .replace(/^Chosen (.+?): /gm, '你打的牌 $1：')
-    .replace('Chosen matches the only legal discard.', '你打的牌就是唯一能打的牌。')
+    .replace(/\s*Chosen matches the only legal discard\./, '')
     .replace('only legal discard.', '唯一能打的牌。')
     .replace(/(higher|lower) win EV by ([\d.]+) tai than the next-ranked choice\./g,
       (_, direction, amount) => `胡牌預期得分比下一順位${direction === 'higher' ? '高' : '低'} ${amount} 台。`)
@@ -261,7 +261,7 @@ export function evDetailsEl(entries, {
   details.className = 'evwrap';
   details.open = open;
   const summary = document.createElement('summary');
-  summary.textContent = '估計值與抽樣證據';
+  summary.textContent = '模擬結果';
   const resolvedRankingState = rankingState || topGap?.wording || 'clear';
   details.append(summary, evTableEl(entries, {
     chosenTile, bestTile, rankingState: resolvedRankingState, topGap,
@@ -285,7 +285,7 @@ export function evDetailsEl(entries, {
       const caveat = document.createElement('div');
       caveat.className = 'note';
       caveat.textContent = topGap.interval_note === 'Paired descriptive interval after selecting the top two; not a selection-adjusted 95% confidence interval.'
-        ? '這個範圍是在選出前兩項後，用同批模擬結果算的；未考慮先挑選選項的影響，不能解讀為 95% 信賴區間。'
+        ? '同批模擬先選前兩名，未校正選擇偏差，並非 95% 信賴區間。'
         : topGap.interval_note;
       details.append(caveat);
     }
@@ -323,7 +323,7 @@ export function candidateScopeText(metadata) {
   const partial = metadata.evaluated_discard_count < metadata.legal_discard_count;
   const selection = metadata.exhaustive || !partial
     ? '全部合法打牌'
-    : 'pilot 信賴界篩選後取倖存候選的點估計前 K（不足 K 時改取全部候選的點估計前 K），必要時加防守首打';
+    : '初篩後取估值前 K 名；不足時改從全部取前 K 名，必要時加入防守首打';
   const warning = partial
     ? '；僅在已評估候選中排名，未評估牌可能更高；可勾選「評估全部合法打牌」重算'
     : '';
@@ -369,7 +369,7 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
   const value = document.createElement('strong');
   value.textContent = session.qualityScore === null ? '—' : `${session.qualityScore}%`;
   const label = document.createElement('span');
-  label.textContent = '品質分數：分得出高下的決策中，模型領先或正確的比例';
+  label.textContent = '品質＝（模型領先＋正確）÷ 可排名次數';
   score.append(value, label);
   const minis = document.createElement('div');
   minis.className = 'quality-minis';
@@ -413,11 +413,12 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
     qualityRow(VERDICT_LABELS.mistake, session.counts.mistake, 'q-wrong'),
     qualityRow('≈ 不計分', session.unresolved, 'q-unresolved'),
   );
-  const note = document.createElement('p');
-  note.className = 'quality-note';
-  note.textContent = `${session.unresolved} 次標 ≈ 的選擇不計入品質分數。`;
-  if (session.legacy) note.textContent += ` ${session.legacy} 筆舊紀錄缺少完整分類。`;
-  section.append(note);
+  if (session.legacy) {
+    const note = document.createElement('p');
+    note.className = 'quality-note';
+    note.textContent = `${session.legacy} 筆舊紀錄缺少完整分類。`;
+    section.append(note);
+  }
 
   if (playsHands) {
     const loss = document.createElement('div');
@@ -427,7 +428,7 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
     const lossText = document.createElement('span');
     lossText.textContent = session.avgLossPerHand !== null
       ? `每局平均預期淨得分損失 · ${metadata?.scheme?.id || '目前方案'}`
-      : '完成一局練習後顯示每局平均預期淨得分損失';
+      : '完成一局後顯示平均預期損失';
     loss.append(lossValue, lossText);
     section.append(loss);
   }
@@ -528,7 +529,7 @@ function headlineEl(grade, content) {
   }
   body.append(title, line);
   el.append(seal, body);
-  return withCoach(el, unresolved ? 'unresolved' : grade.verdict, body);
+  return withCoach(el, unresolved ? 'unresolved' : grade.verdict);
 }
 
 // The choices with their gap to the leader, best first. Each row is
@@ -569,7 +570,7 @@ function optionListEl(grade, title, mineText, rows) {
 // that tile in the hand.
 function discardListEl(grade, chosenTile) {
   const scores = tileScores(grade, chosenTile);
-  return optionListEl(grade, '每張牌和模型領先的差距', '你打的',
+  return optionListEl(grade, '與模型領先的差距', '你打的',
     (grade.ranked || []).filter((entry) => !entry.is_fold).map(({ discard }) => (
       { label: [tileEl(discard, { size: 'sm' })], score: scores[discard], tile: discard })));
 }
@@ -578,7 +579,7 @@ function discardListEl(grade, chosenTile) {
 // leader and the player's own answer carry a verdict.
 function answerListEl(grade, answers) {
   const unresolved = (grade.ranking_state || 'clear') !== 'clear';
-  return optionListEl(grade, '每個選擇和模型領先的差距', '你選的', answers.map(({ index, label, ev }) => {
+  return optionListEl(grade, '與模型領先的差距', '你選的', answers.map(({ index, label, ev }) => {
     const mine = index === grade.choice;
     if (unresolved && grade.indistinguishable_indices?.includes(index)) {
       return { label: label(), score: { text: '≈', band: 'q-unresolved', mine } };
@@ -622,7 +623,6 @@ export function reviewRailEl({
   seed = null,
   metadata = null,
   playsHands = true,
-  graded = true, // false for 胡／過, which gets no review
 } = {}) {
   const rail = document.createElement('aside');
   rail.className = `review-rail${grade ? ' graded' : ''}`;
@@ -674,18 +674,13 @@ export function reviewRailEl({
       }));
     }
     if (numbers.length) folds.append(railDetailsEl('詳細數字', ...numbers));
-  } else if (graded) {
-    const empty = document.createElement('p');
-    empty.className = 'review-empty';
-    empty.textContent = '出牌後看講評。';
-    rail.append(empty);
   }
 
   const scope = [modelScopeEl(metadata)];
   if (seed !== null) {
     const deal = document.createElement('div');
     deal.className = 'note';
-    deal.textContent = `這副牌的編號：${seed}`;
+    deal.textContent = `牌局編號：${seed}`;
     scope.push(deal);
   }
   const flowers = document.createElement('div');
@@ -694,7 +689,7 @@ export function reviewRailEl({
   scope.push(flowers);
   folds.append(
     railDetailsEl('近期練習統計', qualitySummaryEl(session, metadata, { playsHands })),
-    railDetailsEl('分數是怎麼算的', ...scope),
+    railDetailsEl('評分方式', ...scope),
   );
   rail.append(folds);
   return rail;

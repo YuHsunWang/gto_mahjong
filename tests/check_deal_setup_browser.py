@@ -74,8 +74,8 @@ def main():
                         page.goto(url)
                         if dealer:  # 你 is the default, so the plain path stays covered
                             page.get_by_role("button", name="設定", exact=True).click()
-                            page.get_by_label("整場誰先做莊").select_option(str(dealer))
-                            page.get_by_label("指定牌局編號").fill("1x")
+                            page.get_by_label("起莊").select_option(str(dealer))
+                            page.get_by_label("牌局編號").fill("1x")
                             page.get_by_role("button", name="完成").click()
                         with page.expect_response(lambda r: r.url.endswith("/api/trainer/new"), timeout=180000) as new:
                             page.locator('.lobby a[href="#/trainer"]').click()

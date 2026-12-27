@@ -62,7 +62,7 @@ def main():
                             if source == "label":
                                 assert page.locator(".mistake-label + .lesson-link").count() == 1
                             if source:
-                                link = page.get_by_role("link", name="去看這一課：聽牌了，別為了怕放槍就下車")
+                                link = page.get_by_role("link", name="教學：聽牌了，別為了怕放槍就下車")
                                 assert link.get_attribute("href") == "#/lessons/keep-attacking"
                                 link.click()
                                 page.get_by_role("heading", name="聽牌了，別為了怕放槍就下車", exact=True).wait_for()

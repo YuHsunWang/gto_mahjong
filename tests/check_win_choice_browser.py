@@ -45,7 +45,7 @@ def check(browser, url, take, width, height):
         page.reload()
         win = page.get_by_role("button", name="胡", exact=True)
         win.wait_for(timeout=60000)
-        assert "要胡嗎" in page.locator(".callbar p").text_content()
+        assert "打出" in page.locator(".callbar p").text_content()
         assert "不能胡這張" in page.locator(".callbar-note").text_content()
         # The tile on offer is lit in exactly one river: the discarder's.
         assert page.locator(".table-core .offered").count() == 1
