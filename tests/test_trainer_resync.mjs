@@ -275,3 +275,60 @@ test('a numbered deal is used once, also when only the retry succeeds', async ()
   assert.deepEqual(requests.slice(1).map((r) => r.body.seed), [77, 77], 'the retry deals the chosen number');
   assert.equal(sessionStorage.getItem('mj-next-seed'), null, 'and the next table is random again');
 });
+
+// The act reply waits for the grade, so the player can be back at the table, and
+// one decision further, before it lands.
+test('a reply that lands after coming back adds its decision instead of replacing the newer one', async () => {
+  const { root: first } = setup([{ status: 200, body: payload(1, before) }]);
+  await settle();
+  let land;
+  const late = new Promise((resolve) => { land = resolve; });
+  const reply = (body) => ({ ok: true, status: 200, json: async () => structuredClone(body) });
+  const replies = [
+    late.then(() => reply(payload(2, after, { feedback: { ...grade, tag: 'first' } }))),
+    reply(payload(2, after)),
+    reply(payload(3, decision(15, 0), { feedback: { ...grade, tag: 'second' } })),
+  ];
+  globalThis.fetch = async () => replies.shift();
+  discard(first); leave();
+  const second = new Element('main');
+  trainerScreen(second);
+  await settle(); discard(second); await settle();
+  const saved = () => JSON.parse(sessionStorage.getItem('mj-trainer-history')).items.map((item) => item.feedback.tag);
+  assert.deepEqual(saved(), ['second']);
+  land(); await settle();
+  assert.deepEqual(saved(), ['first', 'second']);
+});
+
+test('a late reply of the last hand leaves the next hand\'s record alone', async () => {
+  const { root } = setup([{ status: 200, body: payload(1, before) }, { status: 200, body: payload(2, outcome, { feedback: grade }) }]);
+  await settle(); discard(root); leave();
+  sessionStorage.setItem('mj-trainer-sid', 'next-session');
+  sessionStorage.setItem('mj-trainer-history', '{"id":"next-session","items":[]}');
+  await settle();
+  assert.equal(sessionStorage.getItem('mj-trainer-history'), '{"id":"next-session","items":[]}');
+});
+
+test('a hand that ends before the first turn counts as finished', async () => {
+  const { requests } = setup([
+    { status: 404, body: { detail: 'unknown trainer session' } }, // so a new hand is dealt
+    { status: 200, body: payload(0, outcome, { scorecard: { decisions: 0 } }) },
+  ]);
+  await settle();
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(requests[1].url, '/api/trainer/new');
+  assert.equal(summary('trainer', '3-1').hands, 1);
+});
+
+test('with storage blocked the payout scheme picked is the one sent', async () => {
+  const { schemeParams, setScheme } = await import('../server/static/js/scheme.js');
+  const blocked = () => { throw new Error('blocked'); };
+  globalThis.localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
+  assert.deepEqual(schemeParams(), { scheme: '3-1' });
+  setScheme('5-2');
+  assert.deepEqual(schemeParams(), { scheme: '5-2' });
+  globalThis.localStorage = storage();
+  setScheme('3-1'); // stored again, so the page's own copy is dropped
+  assert.equal(localStorage.getItem('mj-scheme'), '3-1');
+  assert.deepEqual(schemeParams(), { scheme: '3-1' });
+});

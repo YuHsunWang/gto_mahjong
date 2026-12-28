@@ -67,7 +67,7 @@ export function trainerScreen(root) {
   let phase = 'boot'; // boot | failed | awaiting | acting | feedback | turns | review
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
-  let history = []; // this hand's graded decisions: { decision, feedback }
+  let history = []; // this hand's graded decisions: { step, decision, feedback }
   let reviewIndex = null;
   let retry = null; // what 再試一次 repeats after a failed start or resume
   // A reply that lands after leaving must not draw over the next screen.
@@ -81,16 +81,21 @@ export function trainerScreen(root) {
 
   // Kept beside the session id so a reload on the result screen keeps the review.
   function saveHistory() {
-    try {
-      sessionStorage.setItem(HISTORY_KEY, JSON.stringify({ id: state.session_id, items: history }));
-    } catch {
-      // The review is a convenience; a full or blocked store must not stop play.
-    }
+    write('sessionStorage', HISTORY_KEY, JSON.stringify({ id: state.session_id, items: history }));
+  }
+
+  // A reply can land after the player left and came back, so another screen may
+  // have saved decisions of this hand, or started the next one, in the meantime.
+  function addToHistory(item) {
+    if (read('sessionStorage', SESSION_KEY) !== state.session_id) return;
+    const known = [...loadHistory(state.session_id), ...history, item];
+    history = [...new Map(known.map((entry) => [entry.step, entry])).values()].sort((a, b) => a.step - b.step);
+    saveHistory();
   }
 
   function loadHistory(sessionId) {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(HISTORY_KEY));
+      const saved = JSON.parse(read('sessionStorage', HISTORY_KEY));
       return saved?.id === sessionId ? saved.items : [];
     } catch {
       return [];
@@ -128,6 +133,7 @@ export function trainerScreen(root) {
       write('sessionStorage', SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
+      if (state.decision.type === 'outcome') recordHand(); // over before your first turn
     } catch (error) {
       if (left) return false;
       showError(error);
@@ -217,19 +223,19 @@ export function trainerScreen(root) {
   // `from` is where a discarded tile was in the hand.
   async function act(move, computingText, from = null) {
     frozen = state.decision;
+    const { step } = state;
     phase = 'acting';
     render(computingText, move);
     flyOwnDiscard(root, from);
     try {
       state = await post(`/api/trainer/${state.session_id}/act`, {
-        step: state.step, ...move, ...schemeParams(state.scheme.id),
+        step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
       // 胡／過 is not graded (no feedback), so it skips the feedback screen.
       if (feedback) {
         record('trainer', feedback, state.scheme.id);
-        history.push({ decision: frozen, feedback });
-        saveHistory();
+        addToHistory({ step, decision: frozen, feedback });
       }
       if (state.decision.type === 'outcome') {
         recordHand();
