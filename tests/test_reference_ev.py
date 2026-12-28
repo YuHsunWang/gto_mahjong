@@ -2,12 +2,18 @@
 
 from dataclasses import replace
 from fractions import Fraction
+from itertools import permutations
 
 import pytest
+import score_oracle as oracle
 
 from taimahjong.config import DEFAULT_RULES
 from taimahjong.reference_ev import (
     OUTCOME_KINDS,
+    _policy_discard,
+    compare_small_wall,
+    shared_wait_state,
+    small_wall_cases,
     compare_reference_corpus,
     corpus_gate,
     evaluate_candidate,
@@ -63,21 +69,86 @@ def test_every_terminal_payment_conserves_four_players(kind, winner, discarder, 
         assert payment.deltas == (0, 0, 0, 0)
 
 
-def test_oracle_multi_ron_policy_changes_terminal_and_conserves_payments():
-    state = standard_small_wall_state(wall=())
-    players = list(state.players)
-    players[2] = replace(
-        players[2],
-        hand=parse_tiles("123456m123p123s333z6z"),
-    )
-    state = replace(state, players=tuple(players))
-    discard = next(
-        tile for tile, count in enumerate(parse_tiles("6z")) if count
-    )
-    all_rules = replace(
-        DEFAULT_RULES, rules_id="taiwanese-multi-ron-v1", multi_ron="all",
-    )
+# Scheme 3-1: base 3 plus one unit per tai.
+HAND_PAYMENTS = {
+    # No winner after the last 7m. No transfers.
+    "Draw": {"9s": (0, 0, 0, 0)},
+    # Each 6z ron: 3 + closed 1 + single wait 1 + seat wind 1
+    # + dealer payer 1. The opening discard has no last-draw bonus.
+    "Nearest": {"6z": (-7, 7, 0, 0)},
+    "All": {"6z": (-14, 7, 7, 0)},
+    "Dealer": {
+        # Each pays 3 + closed 1 + self-draw 1 + closed self-draw bonus 1
+        # + last draw 1 + dealer winner 1.
+        "1m": (24, -8, -8, -8),
+        # Seat 3 throws 1m in three of six orders. Closed 1 + flat hand 2
+        # (waits 1m/4m/7m) + dealer 1 + base 3 = 7. Other orders draw.
+        "2p": (Fraction(7, 2), 0, 0, Fraction(-7, 2)),
+    },
+    # Same last closed self-draw without dealer tai: 3 + 3 + 1 = 7.
+    # Only seat 0 adds 1 + 2 * 2 = 5 for the dealer and two repeats.
+    "Streak": {"1m": (-12, 26, -7, -7)},
+}
 
+
+def independent_payments(case, rules, discard):
+    state = case.state
+    seats = [oracle.Seat(p.hand, declared=p.declared_at is not None) for p in state.players]
+    if rules.multi_ron == "all":
+        # oracle.play stops at the nearest winner. On this empty wall only
+        # the opening discard can win, so score each claimant separately.
+        assert not state.wall and state.acting_seat == 0
+        total = [0] * 4
+        for seat in (1, 2, 3):
+            hand = list(seats[seat].hand)
+            hand[discard] += 1
+            if oracle.wins(hand, 5):
+                payment = oracle.payoff(seats, seat, hand, discard, "ron", 0, state.dealer_streak, 3, 1, False)
+                total = [x + y for x, y in zip(total, payment)]
+        return tuple(total)
+
+    orders = set(permutations(state.wall))
+    payments = [
+        oracle.play(seats, order, state.acting_seat, state.next_seat, discard,
+                    _policy_discard, state.dealer_streak, 3, 1)
+        for order in orders
+    ]
+    if case.name == "Dealer" and discard == parse_tiles("2p").index(1):
+        assert len(orders) == 6
+        assert payments.count([7, 0, 0, -7]) == payments.count([0] * 4) == 3
+    return tuple(Fraction(sum(column), len(orders)) for column in zip(*payments))
+
+
+@pytest.mark.parametrize("case,rules", [
+    pytest.param(case, rules, id=case.name) for case, rules in small_wall_cases()
+])
+def test_small_wall_exact(case, rules):
+    state = case.state
+    assert state.scheme == SCHEME_3_1
+    assert len(state.wall) <= 4
+    rows = compare_small_wall(case, rules)
+    by_tile = {row.evaluation.discard: row for row in rows}
+    assert len(rows) == len(by_tile)
+    assert set(by_tile) == set(state.legal_discards)
+    for tile, row in by_tile.items():
+        result = row.evaluation
+        assert sum(item.probability for item in result.outcomes) == Fraction(1)
+        for item in result.outcomes:
+            assert isinstance(item.probability, Fraction) and item.probability > 0
+            assert len(item.outcome.payment.deltas) == 4
+            assert sum(item.outcome.payment.deltas) == 0
+        assert row.exact == independent_payments(case, rules, tile)
+        assert row.engine == pytest.approx(row.exact, abs=1e-9, rel=0)
+        assert result.actor_ev == row.exact[state.acting_seat]
+        assert row.net_ev == pytest.approx(result.actor_ev, abs=1e-9, rel=0)
+    for label, expected in HAND_PAYMENTS[case.name].items():
+        assert by_tile[parse_tiles(label).index(1)].exact == expected
+
+
+def test_oracle_multi_ron_policy_changes_terminal_and_conserves_payments():
+    state = shared_wait_state()
+    all_rules = replace(DEFAULT_RULES, rules_id="taiwanese-multi-ron-v1", multi_ron="all")
+    discard = parse_tiles("6z").index(1)
     nearest = evaluate_candidate(state, discard, DEFAULT_RULES)
     multi = evaluate_candidate(state, discard, all_rules)
     nearest_outcome = nearest.outcomes[0].outcome

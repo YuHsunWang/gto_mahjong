@@ -17,11 +17,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations
-from math import ceil, sqrt
+from math import ceil, factorial, sqrt
+from unittest.mock import patch
 
+from . import ev
 from .config import DEFAULT_RULES, RulesConfig, resolve_ron_claims
 from .danger import OpponentView
-from .ev import ev_rank
+from .ev import EVRankEntry, ev_rank
 from .scoring import (
     DEFAULT_SCHEME,
     SCHEME_3_1,
@@ -898,6 +900,138 @@ def representative_reference_cases() -> tuple[ReferenceCase, ...]:
     return tuple(cases)
 
 
+def _injected_rank(
+    case: ReferenceCase, sims: int, rules: RulesConfig, seed_offset: int = 0,
+) -> list[EVRankEntry]:
+    actor_hand = case.state.players[case.state.acting_seat].hand
+    opponents = []
+    visible = [0] * 34
+    for ordinal, seat in enumerate(
+        seat for seat in range(4) if seat != case.state.acting_seat
+    ):
+        player = case.state.players[seat]
+        river = [15 + ordinal] if player.declared_at is not None else []
+        if river:
+            visible[river[0]] += 1
+        opponents.append(OpponentView(
+            river,
+            [],
+            declared_at=0 if player.declared_at is not None else None,
+            is_dealer=seat == 0,
+            dealer_streak=case.state.dealer_streak if seat == 0 else 0,
+            hand_count=16,
+        ))
+    return ev_rank(
+        actor_hand,
+        tuple(opponents),
+        tuple(visible),
+        turns=max(1, ceil(len(case.state.wall) / 4)),
+        sims=sims,
+        seed=case.seed + seed_offset,
+        context_template=WinContext(
+            winning_tile=0,
+            dealer=case.state.acting_seat == 0,
+            dealer_streak=(
+                case.state.dealer_streak
+                if case.state.acting_seat == 0
+                else 0
+            ),
+        ),
+        scheme=case.state.scheme,
+        exhaustive=True,
+        discard_policy=_policy_discard,
+        rollout_players=tuple(
+            Player(
+                "attack",
+                list(reference.hand),
+                declared_at=reference.declared_at,
+            )
+            for reference in case.state.players
+        ),
+        rollout_wall=case.state.wall,
+        acting_seat=case.state.acting_seat,
+        next_seat=case.state.next_seat,
+        dealer_streak=case.state.dealer_streak,
+        rules=rules,
+    )
+
+
+def shared_wait_state() -> ReferenceState:
+    state = standard_small_wall_state(wall=())
+    players = list(state.players)
+    players[2] = replace(players[2], hand=parse_tiles("123456m123p123s333z6z"))
+    return replace(state, players=tuple(players))
+
+
+def small_wall_cases() -> tuple[tuple[ReferenceCase, RulesConfig], ...]:
+    corpus = representative_reference_cases()
+    shared = shared_wait_state()
+    all_ron = replace(DEFAULT_RULES, rules_id="taiwanese-multi-ron-v1", multi_ron="all")
+    return (
+        (replace(corpus[0], name="Draw"), DEFAULT_RULES),
+        (ReferenceCase("Nearest", shared, 143), DEFAULT_RULES),
+        (ReferenceCase("All", shared, 143), all_ron),
+        (replace(corpus[12], name="Dealer"), DEFAULT_RULES),
+        (replace(corpus[15], name="Streak"), DEFAULT_RULES),
+    )
+
+
+@dataclass(frozen=True)
+class PaymentComparison:
+    evaluation: ExactEvaluation
+    exact: tuple[Fraction, ...]
+    engine: tuple[float, ...]
+    net_ev: float
+    difference: float
+
+
+def compare_small_wall(case: ReferenceCase, rules: RulesConfig) -> list[PaymentComparison]:
+    """Observe the actual ev_rank samples in a single-threaded reference run."""
+    state = case.state
+    # ev_rank cycles through physical permutations only up to four tiles.
+    # Equal tiles repeat each distinct order equally often. Even 0! is one.
+    if len(state.wall) > 4:
+        raise ValueError("exact comparison requires at most four wall tiles")
+    sims = factorial(len(state.wall))
+    payments = {}
+    summarize = ev._rollout_entry
+
+    def record(discard, terminals, *args, **kwargs):
+        entry = summarize(discard, terminals, *args, **kwargs)
+        assert len(terminals) == sims
+        for mixture in terminals:
+            for _, terminal in mixture.outcomes:
+                assert len(terminal.deltas) == 4 and sum(terminal.deltas) == 0
+        # The fold policy can evaluate the same discard with different payments.
+        payments[id(entry)] = tuple(
+            sum(column) / sims for column in zip(*(t.expected_deltas for t in terminals))
+        )
+        return entry
+
+    with patch.object(ev, "_rollout_entry", record):
+        entries = [e for e in _injected_rank(case, sims, rules) if not e.is_fold]
+    tiles = [e.discard for e in entries]
+    if len(tiles) != len(set(tiles)) or set(tiles) != set(state.legal_discards):
+        raise ValueError(f"{case.name}: expected each legal discard once, got {tiles}")
+
+    rows = []
+    for entry in sorted(entries, key=lambda e: e.discard):
+        result = evaluate_candidate(state, entry.discard, rules)
+        assert result.discard == entry.discard
+        exact = tuple(
+            sum(item.probability * item.outcome.payment.deltas[seat] for item in result.outcomes)
+            for seat in range(4)
+        )
+        engine = payments[id(entry)]
+        difference = max(
+            abs(entry.net_ev - result.actor_ev),
+            abs(result.actor_ev - exact[state.acting_seat]),
+            *(abs(x - y) for x, y in zip(engine, exact, strict=True)),
+        )
+        rows.append(PaymentComparison(result, exact, engine, entry.net_ev, difference))
+    return rows
+
+
 def compare_reference_corpus(
     cases: tuple[ReferenceCase, ...],
     *,
@@ -922,59 +1056,9 @@ def compare_reference_corpus(
             )
             for discard in case.state.legal_discards
         }
-        actor_hand = case.state.players[case.state.acting_seat].hand
-        opponents = []
-        visible = [0] * 34
-        for ordinal, seat in enumerate(
-            seat for seat in range(4) if seat != case.state.acting_seat
-        ):
-            player = case.state.players[seat]
-            river = [15 + ordinal] if player.declared_at is not None else []
-            if river:
-                visible[river[0]] += 1
-            opponents.append(OpponentView(
-                river,
-                [],
-                declared_at=0 if player.declared_at is not None else None,
-                is_dealer=seat == 0,
-                dealer_streak=case.state.dealer_streak if seat == 0 else 0,
-                hand_count=16,
-            ))
         approximate = {
             entry.discard: entry.net_ev
-            for entry in ev_rank(
-                actor_hand,
-                tuple(opponents),
-                tuple(visible),
-                turns=max(1, ceil(len(case.state.wall) / 4)),
-                sims=sims,
-                seed=case.seed + seed_offset,
-                context_template=WinContext(
-                    winning_tile=0,
-                    dealer=case.state.acting_seat == 0,
-                    dealer_streak=(
-                        case.state.dealer_streak
-                        if case.state.acting_seat == 0
-                        else 0
-                    ),
-                ),
-                scheme=case.state.scheme,
-                exhaustive=True,
-                discard_policy=_policy_discard,
-                rollout_players=tuple(
-                    Player(
-                        "attack",
-                        list(reference.hand),
-                        declared_at=reference.declared_at,
-                    )
-                    for reference in case.state.players
-                ),
-                rollout_wall=case.state.wall,
-                acting_seat=case.state.acting_seat,
-                next_seat=case.state.next_seat,
-                dealer_streak=case.state.dealer_streak,
-                rules=rules,
-            )
+            for entry in _injected_rank(case, sims, rules, seed_offset)
             if not entry.is_fold
         }
         shared = sorted(exact.keys() & approximate.keys())
