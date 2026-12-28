@@ -472,7 +472,10 @@ export function trainerScreen(root) {
       seed: state.seed,
       metadata: state,
     });
-    rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    // The record already holds every discard, so it waits until the last one is shown.
+    if (phase !== 'turns') {
+      rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    }
     shell.append(board, rail);
     return shell;
   }
