@@ -1,6 +1,7 @@
 // 單手 (quiz) and 殘局 (endgame): one seeded position and one graded discard.
 
 import { post, showError, randomSeed } from './api.js';
+import { afterDiscard, flyOwnDiscard } from './motion.js';
 import { feltEl, computingEl, DISCARD_HINT } from './table.js';
 import { tileMark } from './tiles.js';
 import { reviewRailEl, tileScores } from './feedback.js';
@@ -67,11 +68,12 @@ export function drillScreen(root, { apiBase, mode, title }) {
     render();
   }
 
-  async function gradeTile(tile) {
+  async function gradeTile(tile, from) {
     const ownRequestId = ++requestId;
     phase = 'grading';
     chosenTile = tile;
     render();
+    flyOwnDiscard(root, from);
     try {
       const body = await post(`${apiBase}/grade`, { seed, tile, ...scheme });
       if (ownRequestId !== requestId) return;
@@ -155,9 +157,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     }
 
     if (phase === 'grading') {
-      board.append(feltEl(position, {
-        handOptions: { marks: { cut: chosenTile } },
-      }));
+      board.append(feltEl(afterDiscard(position, chosenTile)));
       board.append(computingEl(['你打 ', tileMark(chosenTile), '，評分中…']));
       root.append(workspace(board));
       return;

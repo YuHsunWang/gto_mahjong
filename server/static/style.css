@@ -383,6 +383,10 @@ button {
 .attack-defense-table .tile.tedashi::after { background: var(--blue); }
 .attack-defense-table .tile.wide::after { bottom: 10%; height: max(2px, 10%); }
 
+/* A discard on its way to the river passes over everything else on the table. */
+.tile.flying { z-index: 30 !important; }
+.table-core:has(.flying) { z-index: 2; }
+
 .tile.landed { animation: land 180ms cubic-bezier(.2, .8, .2, 1); }
 
 @keyframes land {
