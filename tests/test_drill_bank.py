@@ -1,8 +1,11 @@
 """The stored drill questions still show their table and still have one clear answer."""
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
+from scripts import build_drill_bank
 from server import api
 from taimahjong import drill_bank, endgame, quiz
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
@@ -46,6 +49,20 @@ def test_a_stale_question_is_refused(monkeypatch):
     with pytest.raises(RuntimeError, match="rebuild"):
         drill_bank.question("quiz", 2)
     drill_bank.question.cache_clear()
+
+
+@pytest.mark.parametrize(("third", "kept"), [(1.0, True), (4.0, False)])
+def test_a_question_is_kept_only_if_no_other_tile_wins_the_second_simulation(monkeypatch, third, kept):
+    # Shown order 0, 1, 2; under the fresh seed only the third tile may move up.
+    def entry(tile, ev):
+        return SimpleNamespace(discard=tile, is_fold=False, trial_values=(ev,) * 4, trial_strata=())
+
+    fresh = [entry(0, 3.0), entry(1, 2.0), entry(2, third)]
+    monkeypatch.setattr(quiz, "_rank", lambda *_args, **_kwargs: fresh)
+    monkeypatch.setattr(build_drill_bank, "ev_rank", lambda *_args, **_kwargs: fresh)
+    monkeypatch.setattr(build_drill_bank, "evaluate_discard", lambda _hand, tile, *_args, **_kwargs: fresh[tile])
+    position = drill_bank.question("quiz", 1)[1]
+    assert build_drill_bank._confirmed(position, AnalysisContext()) is kept
 
 
 def test_a_question_keeps_its_table_and_number_under_both_schemes(monkeypatch):

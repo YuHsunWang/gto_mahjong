@@ -44,7 +44,7 @@
   {"game_seed": 5000095, "index": 14, "hand": "77m789p166z"},
   {"game_seed": 5000098, "index": 25, "hand": "3m1223388p234s"},
   {"game_seed": 5000099, "index": 20, "hand": "456m6689p3458s"},
-  {"game_seed": 5000104, "index": 21, "hand": "1357m3458s334z"},
+  {"game_seed": 5000104, "index": 19, "hand": "678m334556p24678s"},
   {"game_seed": 5000108, "index": 14, "hand": "22334m234p578889s"},
   {"game_seed": 5000111, "index": 31, "hand": "5m45p13556677899s"},
   {"game_seed": 5000116, "index": 27, "hand": "555m1123377s6z"},
@@ -318,7 +318,6 @@
   {"game_seed": 5000612, "index": 47, "hand": "678m1p1266789s", "tags": {"3-1": "attack", "5-2": "attack"}},
   {"game_seed": 5000616, "index": 41, "hand": "33677m1444555p56s", "tags": {"3-1": "attack", "5-2": "attack"}},
   {"game_seed": 5000624, "index": 38, "hand": "12456p2224s11177z", "tags": {"3-1": "attack", "5-2": "attack"}},
-  {"game_seed": 5000625, "index": 37, "hand": "34589m1235p2789s1z", "tags": {"3-1": "attack", "5-2": "attack"}},
   {"game_seed": 5000637, "index": 52, "hand": "1123466p2455667s", "tags": {"3-1": "defense", "5-2": "defense"}},
   {"game_seed": 5000639, "index": 39, "hand": "123789m334p12355s", "tags": {"3-1": "attack", "5-2": "attack"}},
   {"game_seed": 5000649, "index": 40, "hand": "2348m234p3345677s", "tags": {"3-1": "attack", "5-2": "attack"}},
@@ -401,6 +400,7 @@
   {"game_seed": 5001091, "index": 38, "hand": "345m249p34577s", "tags": {"3-1": "defense", "5-2": "defense"}},
   {"game_seed": 5001103, "index": 47, "hand": "24789m345p55s6z", "tags": {"3-1": "defense", "5-2": "defense"}},
   {"game_seed": 5001107, "index": 40, "hand": "567m23479p337899s", "tags": {"3-1": "attack", "5-2": "attack"}},
-  {"game_seed": 5001113, "index": 47, "hand": "23455789m1444p78s", "tags": {"3-1": "attack", "5-2": "attack"}}
+  {"game_seed": 5001113, "index": 47, "hand": "23455789m1444p78s", "tags": {"3-1": "attack", "5-2": "attack"}},
+  {"game_seed": 5001119, "index": 38, "hand": "78m44678s5z", "tags": {"3-1": "defense", "5-2": "defense"}}
  ]
 }
