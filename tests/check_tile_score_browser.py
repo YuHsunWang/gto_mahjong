@@ -30,9 +30,15 @@ from taimahjong.scoring import DEFAULT_SCHEME, ScoringScheme
 
 VIEWPORTS = ((1280, 800), (844, 390), (740, 360), (667, 375))
 SCHEMES = {"3-1": DEFAULT_SCHEME, "5-2": ScoringScheme(5, 2)}
-# (seed, which evaluated discard to play, scheme). Seeds only pick the position;
-# every expectation below is recomputed from the server's own grade payload.
-CASES = ((1, "leader", "3-1"), (1, "last", "3-1"), (3, "leader", "3-1"), (3, "last", "3-1"), (3, "leader", "5-2"))
+# (seed, quiz rank or trainer tile, scheme). The quiz bank selects clear
+# rankings, so play one of the unresolved top two in the trainer.
+CASES = (
+    (1, "leader", "3-1"),
+    (1, "last", "3-1"),
+    (5, "leader", "5-2"),  # Unplayed tile 17 falls between the two mistake cut-offs.
+    (5, "last", "5-2"),
+    (1, 28, "3-1"),
+)
 VERDICT_BANDS = {"best": "q-best", "good": "q-correct", "inaccuracy": "q-inaccuracy", "mistake": "q-wrong"}
 
 
@@ -207,16 +213,16 @@ def run_quiz_case(browser, url, seed, pick, scheme, shots):
         context.close()
 
 
-def run_trainer_case(browser, url, shots):
+def run_trainer_case(browser, url, seed, pick, scheme, shots):
     """整場 feeds the same badges from the act response's feedback."""
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     try:
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.add_init_script("localStorage.setItem('mj-scheme', '3-1');")
-        start_trainer(page, url)
-        tile = page.locator(".seat--bottom .handrow button.tile").first
+        page.add_init_script(f"localStorage.setItem('mj-scheme', '{scheme}');")
+        start_trainer(page, url, seed)
+        tile = page.locator(f'.seat--bottom .handrow button.tile[data-tile="{pick}"]').first
         tile.wait_for(timeout=180000)
         chosen = int(tile.get_attribute("data-tile"))
         with page.expect_response(lambda response: response.url.endswith("/act"), timeout=180000) as act:
@@ -224,8 +230,9 @@ def run_trainer_case(browser, url, shots):
         feedback = act.value.json()["feedback"]
         assert feedback["kind"] == "discard" and feedback["chosen_tile"] == chosen, feedback
         page.locator(".seat--bottom .tile-score").first.wait_for(timeout=180000)
-        assert_badges(page, feedback, chosen, DEFAULT_SCHEME, shots, "trainer-seed1")
+        assert_badges(page, feedback, chosen, SCHEMES[scheme], shots, f"trainer-seed{seed}")
         assert not errors, errors
+        return feedback
     finally:
         context.close()
 
@@ -246,8 +253,10 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
-                grades = [run_quiz_case(browser, url, *case, args.shots) for case in CASES]
-                run_trainer_case(browser, url, args.shots)
+                grades = []
+                for seed, pick, scheme in CASES:
+                    run_case = run_trainer_case if isinstance(pick, int) else run_quiz_case
+                    grades.append(run_case(browser, url, seed, pick, scheme, args.shots))
             finally:
                 browser.close()
         # The seeds must keep exercising both branches; pick new ones if an
@@ -262,7 +271,7 @@ def main():
             != expected_badges(grade, grade["chosen"]["discard"], DEFAULT_SCHEME)
             for grade, (_, _, scheme) in zip(grades, CASES)
         ), "cases must cover a gap that only the scheme-scaled cut-offs colour correctly"
-        print("Tile scores: PASS (5 quiz cases + trainer; 1280/844/740/667px)", flush=True)
+        print("Tile scores: PASS (4 quiz cases + trainer; 1280/844/740/667px)", flush=True)
         return 0
     finally:
         process.terminate()
