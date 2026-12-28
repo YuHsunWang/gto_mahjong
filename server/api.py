@@ -263,7 +263,6 @@ def _position_payload(position: QuizPosition) -> dict[str, Any]:
         "draws_remaining": position.draws_remaining,
         "is_dealer": position.is_dealer,
         "dealer_streak": position.dealer_streak,
-        "candidate_ev_gap": position.candidate_ev_gap,
     }
 
 

@@ -40,8 +40,8 @@ def test_questions_replay_to_the_stored_hand(mode):
 
 
 def test_a_stale_question_is_refused(monkeypatch):
-    monkeypatch.setattr(drill_bank, "game_positions", lambda seed: drill_bank_positions)
-    drill_bank_positions = [drill_bank.question("quiz", 1)[1]] * 200
+    other_table = [drill_bank.question("quiz", 1)[1]] * 200
+    monkeypatch.setattr(drill_bank, "game_positions", lambda seed: other_table)
     drill_bank.question.cache_clear()
     with pytest.raises(RuntimeError, match="rebuild"):
         drill_bank.question("quiz", 2)
@@ -63,9 +63,11 @@ def test_a_question_keeps_its_table_and_number_under_both_schemes(monkeypatch):
 def test_grading_waits_for_the_ranking_started_with_the_question(monkeypatch):
     monkeypatch.setattr(quiz, "REFINE_SIMS", 3)
     monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+    monkeypatch.setattr(api, "_DRILL_RANKING", None)
     quiz._display_rank_cached.cache_clear()
     client = TestClient(api.app)
     position = client.post("/api/quiz/new", json={"seed": 1}).json()["position"]
+    assert api._DRILL_RANKING is not None, "the ranking starts before the player answers"
     tile = next(tile for tile, count in enumerate(position["hand"]) if count)
     assert client.post("/api/quiz/grade", json={"seed": 1, "tile": tile}).status_code == 200
     assert quiz._display_rank_cached.cache_info().misses == 1
