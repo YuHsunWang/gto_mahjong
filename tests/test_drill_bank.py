@@ -74,7 +74,7 @@ def test_a_question_keeps_its_table_and_number_under_both_schemes(monkeypatch):
         for scheme in ("3-1", "5-2")
     ]
     assert shown[0] == shown[1]
-    assert shown[0]["seed"] == 3  # what the player sees, and what grading takes back
+    assert shown[0]["seed"] == 3
 
 
 def test_grading_waits_for_the_ranking_started_with_the_question(monkeypatch):

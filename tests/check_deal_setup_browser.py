@@ -7,8 +7,6 @@ bonus than was chosen, so for every dealer this check asserts the human_seat
 sent and the winds the table shows. The number is good for one deal; the dealer
 stays. A failed deal offers a retry instead of an endless wait, and a hand that
 the server still has is resumed, never replaced.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
 """
 
 import json

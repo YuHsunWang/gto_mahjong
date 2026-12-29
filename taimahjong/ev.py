@@ -1,6 +1,4 @@
-"""Tai-unit EV ranking from coherent four-seat terminal rollouts.
-
-Each production ranking sample is one mutually exclusive game terminal and
+"""Each production ranking sample is one mutually exclusive game terminal and
 ``net_ev`` is the mean signed payment to the acting seat.  The injectable
 discard policy is an unvalidated opponent-model choice; reference-corpus
 agreement certifies terminal/settlement/aggregation machinery, not its realism.
@@ -71,7 +69,7 @@ DEAL_IN_FALLBACK_RATE = 0.02
 DECLARED_FACTOR = 2.0
 BASELINE_TENPAI_RATE = 0.25
 
-# M7 survival/draw constants.  They are deliberately UNCALIBRATED heuristics.
+# M7 survival/draw constants are deliberately UNCALIBRATED heuristics.
 BASE_OPPONENT_HAZARD = 0.03
 FOLD_HAZARD_CUTOFF = 0.60
 DRAW_VALUE = 0.0
@@ -99,8 +97,6 @@ FOLD_PRINCIPLE_KEYS = (
 
 @dataclass(frozen=True)
 class WinValueContext:
-    """A score template plus optional known declared melds for EV scoring."""
-
     context: WinContext
     melds: tuple[MeldLike, ...] = ()
     kongs: tuple[KongLike, ...] = ()
@@ -137,8 +133,6 @@ class WinValueEstimate:
 
 @dataclass(frozen=True)
 class FoldActionPlan:
-    """Executable first discard plus the deterministic defense principles."""
-
     first_discard: int
     safe_inventory: tuple[int, ...]
     principles: tuple[str, ...]
@@ -180,9 +174,7 @@ class DeclarationAdvice:
 
 @dataclass(frozen=True)
 class TileAccounting:
-    """Typed observable tiles for wall accounting versus tile availability.
-
-    ``out_of_hands`` contains river tiles and any other tiles that are no
+    """``out_of_hands`` contains river tiles and any other tiles that are no
     longer in a player's fixed holding. ``revealed_holdings`` contains open
     melds/kongs: they remain useful for ukeire and danger, but must not be
     deducted again after the three opponents' 48-tile holding allowance.
@@ -253,9 +245,7 @@ def remaining_draws(
     wall_remaining: int | None = None,
     kongs: int = 0,
 ) -> int:
-    """Approximate this seat's remaining draws from the live-wall tile count.
-
-    An explicit live-wall count is authoritative.  Otherwise Taiwanese
+    """An explicit live-wall count is authoritative.  Otherwise Taiwanese
     flowerless game reserves a 7-dun (14-tile) dead wall; this seat's concealed hand and the
     three opponents' fixed 48-tile holdings are already deducted, so only
     ``TileAccounting.out_of_hands`` is additionally removed. Revealed melds
@@ -299,7 +289,6 @@ def opponent_hazards(
     opponents: tuple[OpponentView, ...] | list[OpponentView],
     own_river: tuple[RiverEntry | int, ...] | list[RiverEntry | int] = (),
 ) -> tuple[float, ...]:
-    """Return fixed per-turn opponent win hazards from current public reads."""
     views = tuple(opponents)
     hazards: list[float] = []
     for index, opponent in enumerate(views):
@@ -416,7 +405,6 @@ def _discounted_win_estimate(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     discard_policy: DiscardPolicy | None = None,
 ) -> WinValueEstimate:
-    """Score simulated first-win increments and weight each by survival."""
     if not turns:
         values = (float(DRAW_VALUE),) * sims
         return _with_moments(
@@ -500,9 +488,7 @@ def deal_in_ev(
     calibration: Calibration | None,
     scheme: ScoringScheme = DEFAULT_SCHEME,
 ) -> float:
-    """Approximate expected chip-unit loss for one discard against one opponent.
-
-    The deal-in probability is taken from calibration with no opponent-state
+    """The deal-in probability is taken from calibration with no opponent-state
     multiplier on top. The table is fitted against ``danger_score`` alone, so
     its rows are already marginal over the opponent's tenpai state; scaling
     them again double-counts it. This public-information fold heuristic has no
@@ -644,8 +630,6 @@ class _TrialWorld:
 
 
 class _OrderedWallRandom:
-    """Minimal randrange source that makes resolve_terminal draw one order."""
-
     def __init__(self, wall: tuple[int, ...], order: tuple[int, ...]):
         remaining = [0] * 34
         for tile in wall:
@@ -673,7 +657,6 @@ def _production_shanten(
     hand: tuple[int, ...],
     melds_declared: int,
 ) -> int:
-    """Fast exact shanten for validated internal rollout hands."""
     return _shanten_unchecked(hand, melds_declared)
 
 
@@ -682,7 +665,6 @@ def _production_discard_analysis(
     hand17: tuple[int, ...],
     melds_declared: int,
 ) -> tuple[tuple[int, tuple[int, ...]], ...]:
-    """Cache the hand-only part of the rollout policy's ukeire comparison."""
     candidates: list[tuple[int, tuple[int, ...]]] = []
     best_shanten = 11
     for tile, count in enumerate(hand17):
@@ -817,7 +799,6 @@ def _draw_pool_tiles(
     count: int,
     rng: random.Random,
 ) -> list[int]:
-    """Draw tile counts uniformly without replacement from one shared pool."""
     hand = [0] * 34
     total = sum(remaining)
     for _ in range(count):
@@ -908,7 +889,6 @@ def _worsen_by_one(
     melds_declared: int,
     rng: random.Random,
 ) -> bool:
-    """Swap one tile for a pool tile so shanten rises by exactly one."""
     current = _production_shanten(tuple(hand), melds_declared)
     held = [tile for tile, count in enumerate(hand) if count]
     rng.shuffle(held)
@@ -941,9 +921,7 @@ def _construct_shanten_hand(
     target: int,
     rng: random.Random,
 ) -> list[int] | None:
-    """Build a legal hand at exactly `target` shanten, or None.
-
-    Rejection sampling cannot reach the middle of the distribution: uniform
+    """Rejection sampling cannot reach the middle of the distribution: uniform
     draws from the unseen pool land on 3-shanten and worse almost every time,
     which is the whole of DEV-120.  So the hand is built at tenpai and walked
     outward one verified step at a time.
@@ -1022,9 +1000,7 @@ def _sampled_tenpai_rate(
     opponent: OpponentView,
     calibration: Calibration | None,
 ) -> float:
-    """The tenpai rate the world sampler gives one opponent.
-
-    The self-play calibration table measures exactly this rate, keyed the way
+    """The self-play calibration table measures exactly this rate, keyed the way
     ``tenpai_score`` reads a public view.  The uncalibrated heuristic is only
     the fallback when no table or no well-observed cell exists; it ran 3-20x
     above the table early in the hand.  A migi declaration is tenpai by rule.
@@ -1207,9 +1183,7 @@ def _per_opponent_losses(
     seat_to_opponent: tuple[int | None, ...],
     opponent_count: int,
 ) -> tuple[float, ...]:
-    """Split the loss side of the coherent payments by which seat won.
-
-    This is a partition of the very same signed payments that produce
+    """This is a partition of the very same signed payments that produce
     ``net_ev`` — not a separately estimated risk term — so
     ``sum(...) == risk_ev`` holds exactly whenever every winning seat maps to
     a supplied opponent view.  Callers that supply fewer than three opponents
@@ -1254,9 +1228,7 @@ def _rollout_entry(
     hidden_strata: tuple[int, ...] = (),
     seat_to_opponent: tuple[int | None, ...] = (None, None, None, None),
 ) -> EVRankEntry:
-    """Summarise one candidate from its per-world terminal distributions.
-
-    Each world contributes its conditional mean payment, not a sampled one, so
+    """Each world contributes its conditional mean payment, not a sampled one, so
     the sample this entry reports is already Rao-Blackwellised over the priced
     RON claims.  Every count that used to be an integer over sampled terminals
     (wins, draws) is now the expected count under those distributions.
@@ -1454,9 +1426,7 @@ def _production_worlds(
     *,
     trial_limit: int | None = None,
 ) -> tuple[list[_TrialWorld], int, int, int, tuple[int | None, ...]]:
-    """Build the shared hidden-world layer used by every production estimate.
-
-    Returned worlds carry a bounded set of hidden-hand determinizations reused
+    """Returned worlds carry a bounded set of hidden-hand determinizations reused
     in balanced fashion, each with a fresh wall stream.  Every caller that
     passes the same ``base_seed`` therefore shares one CRN base.  The final
     element maps each table seat back to its index in ``views`` (``None`` for
@@ -1647,9 +1617,7 @@ def robbed_kong_risk(
     rules: RulesConfig = DEFAULT_RULES,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> tuple[float, float]:
-    """Probability that an added kong is robbed, and its mean signed payment.
-
-    ``hand`` no longer holds ``tile`` and ``visible`` already counts it, while
+    """``hand`` no longer holds ``tile`` and ``visible`` already counts it, while
     ``context_template`` still carries the pon: a robbery resolves before the
     kong exists.  Claims are priced exactly like those on a discard of
     ``tile``.  The payment is unconditional, so a caller adds it to
@@ -1727,9 +1695,7 @@ def ev_rank(
     _screen_cap: int | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> list[EVRankEntry]:
-    """Rank discards by mean signed actor payment from terminal rollouts.
-
-    Every candidate sample is one call to
+    """Every candidate sample is one call to
     :func:`resolve_terminal_distribution`, hence one coherent game whose
     terminal distribution is conditioned on that world: a priced RON claim
     contributes its probability rather than a coin toss, so the sample already
@@ -1790,9 +1756,7 @@ def ev_rank(
         *,
         trial_limit: int | None = None,
     ) -> tuple[list[_TrialWorld], int, int, int, tuple[int | None, ...]]:
-        """One independent CRN base, optionally materializing only its prefix.
-
-        Every candidate evaluated against the returned list shares its hidden
+        """Every candidate evaluated against the returned list shares its hidden
         hands and wall streams; two lists built from different seeds share
         nothing, which is what lets the pilot screen without touching the
         sample that gets reported.
@@ -1903,7 +1867,6 @@ def ev_rank(
         )
 
     def push(rows):
-        """Each row's candidate under the continuation that keeps attacking."""
         return [(analysis, "push", None) for analysis, _ in rows]
 
     def prefetch(
@@ -1913,9 +1876,7 @@ def ev_rank(
         phase: str = "reported",
         phase_worlds: list[_TrialWorld] | None = None,
     ) -> None:
-        """Resolve the missing terminals of ``runs`` as one (parallel) batch.
-
-        A run is (candidate, policy key, the acting seat's discard policy). Each
+        """A run is (candidate, policy key, the acting seat's discard policy). Each
         world's terminal depends only on that world and the run, so batching
         changes where they are computed, never their values. One batch is faster
         than several: every batch forks its workers anew, and idles all but the
@@ -2108,7 +2069,6 @@ def evaluate_discard(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> EVRankEntry:
-    """Return one candidate from the same coherent terminal path as ev_rank."""
     ranked = ev_rank(
         counts17,
         opponents,

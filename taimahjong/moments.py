@@ -1,5 +1,3 @@
-"""Mergeable sample moments and honest normal-approximation uncertainty."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -140,8 +138,6 @@ class SampleMoments:
 
 @dataclass(frozen=True)
 class ClusteredSampleMoments(SampleMoments):
-    """Moments whose sampling error is estimated from independent clusters."""
-
     cluster_count: int = 0
     cluster_score_sum_squares: float = 0.0
 
@@ -209,12 +205,12 @@ class WeightedSampleMoments:
     """
 
     n: int = 0
-    weight_sum: float = 0.0                # Σ wᵢ
-    weight_square_sum: float = 0.0         # Σ wᵢ²
-    weighted_sum: float = 0.0              # Σ wᵢ xᵢ
-    weighted_sum_squares: float = 0.0      # Σ wᵢ xᵢ²
-    square_weighted_sum: float = 0.0       # Σ wᵢ² xᵢ
-    square_weighted_sum_squares: float = 0.0  # Σ wᵢ² xᵢ²
+    weight_sum: float = 0.0
+    weight_square_sum: float = 0.0
+    weighted_sum: float = 0.0
+    weighted_sum_squares: float = 0.0
+    square_weighted_sum: float = 0.0
+    square_weighted_sum_squares: float = 0.0
 
     @classmethod
     def from_values(
@@ -284,9 +280,7 @@ class WeightedSampleMoments:
 
     @property
     def variance(self) -> float | None:
-        """Delta-method variance of the self-normalized mean.
-
-        `V̂ar(x̄) = Σ wᵢ²(xᵢ−x̄)² ⁄ (Σwᵢ)²`, carrying the same `n ⁄ (n−1)`
+        """`V̂ar(x̄) = Σ wᵢ²(xᵢ−x̄)² ⁄ (Σwᵢ)²`, carrying the same `n ⁄ (n−1)`
         finite-sample correction the equal-weight path applies. That
         correction is what makes this degenerate exactly to `s²/N` when every
         weight is the same, rather than to the plug-in `((N−1)/N)·s²/N`.
@@ -418,7 +412,6 @@ def _largest_remainder(
     divisor: float,
     total: int,
 ) -> dict[Hashable, int]:
-    """Apportion `total` across `shares` so the parts sum to `total` exactly."""
     exact = {label: share / divisor * total for label, share in shares.items()}
     allocation = {label: int(value) for label, value in exact.items()}
     remaining = total - sum(allocation.values())
@@ -462,9 +455,7 @@ def split_sample_control_variate(
     controls: Sequence[float],
     control_mean: float,
 ) -> ControlVariateEstimate:
-    """Price `values` against a control whose true mean is `control_mean`.
-
-    `control_mean` must be the expectation under the *same* measure the values
+    """`control_mean` must be the expectation under the *same* measure the values
     were drawn from. That is why this takes the equal-weight path only: once
     §2's weighting is on, the actor's draw marginal is no longer uniform, `μ_C`
     is no longer §3's curve, and the whole construction shifts the estimate by
@@ -510,8 +501,6 @@ def _fitted_beta(values: Sequence[float], controls: Sequence[float]) -> float:
 
 @dataclass(frozen=True)
 class EventContribution:
-    """One row of the terminal-event decomposition: `p̂(z)`, `m̂(z)`, `ĉ(z)`."""
-
     probability: float
     mean: float
     contribution: float

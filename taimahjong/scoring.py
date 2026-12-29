@@ -1,11 +1,7 @@
-"""Deterministic tai (台) scoring for completed Taiwanese 16-tile hands.
-
-House rules encoded (2026-07-17; 平胡, 全求人 and 門清自摸 revised by the owner 2026-12-24):
+"""House rules encoded (2026-07-17; 平胡, 全求人 and 門清自摸 revised by the owner 2026-12-24):
 - Money ratio: one base (底) equals ``BASE_UNITS`` tai (e.g. 300/100).
 - Standard Taiwanese tai table; every value is a module constant so a
   different house table only needs constant edits.
-- Flowers and kongs are not modelled by the engine; ``WinContext.extra``
-  is the reserved slot for such externally-supplied tai items.
 - The migi declaration bonus reuses ``danger.DECLARED_TAI``.
 - Heavenly/earthly hands use the confirmed house values (16/8 tai).
 
@@ -107,8 +103,6 @@ DEFAULT_SCHEME = SCHEME_3_1
 
 @dataclass(frozen=True)
 class WinContext:
-    """Everything about the win that is not visible in the tiles."""
-
     winning_tile: int
     self_draw: bool = False
     dealer: bool = False
@@ -179,7 +173,6 @@ class ScoreResult:
         return BASE_UNITS + self.total_tai
 
     def value_in(self, scheme: "ScoringScheme") -> int:
-        """Win value under an explicit 底/台 scheme."""
         return scheme.value(self.total_tai)
 
 
@@ -223,7 +216,6 @@ def _decompose_sets(counts: list[int], sets_needed: int, start: int) -> list[lis
 
 
 def _decompositions(concealed: tuple[int, ...], sets_needed: int) -> list[tuple[int, list[tuple[str, int]]]]:
-    """All (pair kind, concealed sets) splits of a winning concealed hand."""
     results: list[tuple[int, list[tuple[str, int]]]] = []
     working = list(concealed)
     for pair in range(34):

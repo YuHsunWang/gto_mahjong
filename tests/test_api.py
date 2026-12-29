@@ -1,5 +1,3 @@
-"""Endpoint coverage for the FastAPI layer (W1 of docs/ui-plan.md)."""
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -211,7 +209,7 @@ def test_trainer_session_flow_discard_scorecard_and_reload(client):
             break
         if decision["type"] == "discard":
             move = {"step": state["step"], "action": "discard", "tile": _some_hand_tile(decision["position"])}
-        else:  # kong or call: exercise the pass path
+        else:
             move = {"step": state["step"], "action": decision["type"], "option": None}
         acted = client.post(
             f"/api/trainer/{session_id}/act",

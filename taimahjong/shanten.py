@@ -1,5 +1,3 @@
-"""Fast shanten calculation for regular Taiwanese mahjong hands."""
-
 from __future__ import annotations
 
 from functools import lru_cache
@@ -82,7 +80,6 @@ def _combine_profiles(
     left: tuple[tuple[int, int, int], ...],
     right: tuple[tuple[int, int, int], ...],
 ) -> tuple[tuple[int, int, int], ...]:
-    """Combine canonical group profiles, memoizing repeated suit shapes."""
     best: dict[tuple[int, int], int] = {}
     for melds, taatsu, has_head in left:
         for add_melds, add_taatsu, add_head in right:
@@ -114,7 +111,6 @@ def _numeric_profile(suit: tuple[int, ...]) -> tuple[tuple[int, int, int], ...]:
 
 @lru_cache(maxsize=None)
 def _numeric_outcomes(key: int) -> int:
-    """Return a compact bitset of every useful decomposition of one suit."""
     if not key:
         return 1
     for index, power in enumerate(_SUIT_POWERS):
@@ -122,7 +118,7 @@ def _numeric_outcomes(key: int) -> int:
         if count:
             break
 
-    outcomes = _numeric_outcomes(key - power)  # leave one tile unused
+    outcomes = _numeric_outcomes(key - power)
     if count >= 2:
         reduced = _numeric_outcomes(key - 2 * power)
         outcomes |= (reduced & _TAATSU_ROOM_OUTCOMES) << 2
@@ -174,7 +170,6 @@ def _shanten_unchecked_reference(counts: tuple[int, ...], melds_declared: int) -
 
 
 def _shanten_unchecked(counts: tuple[int, ...], melds_declared: int) -> int:
-    """Exact shanten for an internally validated concealed hand."""
     profile = _numeric_profile(counts[0:9])
     profile = _combine_profiles(profile, _numeric_profile(counts[9:18]))
     profile = _combine_profiles(profile, _numeric_profile(counts[18:27]))

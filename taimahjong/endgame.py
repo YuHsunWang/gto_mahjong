@@ -1,6 +1,4 @@
-"""The late-game filter and push/fold tag behind the 殘局 drill questions.
-
-Used by ``scripts/build_drill_bank.py``. Questions are graded by
+"""Used by ``scripts/build_drill_bank.py``. Questions are graded by
 :func:`taimahjong.quiz.grade`, like every other discard.
 """
 
@@ -9,7 +7,6 @@ from __future__ import annotations
 from .ev import EVRankEntry
 from .quiz import QuizPosition
 
-# Late-game pressure filter (initial definition per docs/ui-plan.md; tune later).
 ENDGAME_WALL_MAX = 20
 ENDGAME_SHANTEN_MAX = 1
 # Stricter than quiz.EV_GAP_MIN: an endgame drill must have a clearly wrong choice.

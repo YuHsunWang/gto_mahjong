@@ -45,7 +45,6 @@ def store_kong_session(session_id):
     api._store_session(session_id, api._TrainerSession(KONG_SEED, 0, 0, generator, item, AnalysisContext()))
 
 
-# Rows whose own text or tiles reach past their inner edge, or past the rail.
 ROW_PROBLEMS = """() => {
   const rail = document.querySelector('.review-rail').getBoundingClientRect();
   return [...document.querySelectorAll('.review-rail .option-row')].flatMap((row) => {

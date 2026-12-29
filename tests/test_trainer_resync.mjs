@@ -241,7 +241,6 @@ test('the average loss per hand leaves out a hand that was never finished', asyn
     { status: 200, body: payload(1, before) },
     { status: 200, body: payload(2, outcome, { feedback: lossy, scorecard: { decisions: 1 } }) },
   ]);
-  // Decisions of an earlier hand the player walked away from.
   const { record, summary } = await import('../server/static/js/stats.js');
   record('trainer', { ...lossy, ev_loss: 9 }, '3-1');
   await settle(); discard(root); await settle();

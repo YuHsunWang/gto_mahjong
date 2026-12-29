@@ -1,5 +1,3 @@
-// 單手 (quiz) and 殘局 (endgame): one seeded position and one graded discard.
-
 import { post, showError, randomSeed } from './api.js';
 import { afterDiscard, flyOwnDiscard } from './motion.js';
 import { feltEl, computingEl, DISCARD_HINT } from './table.js';
@@ -27,7 +25,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
   let seed = null;
   let position = null;
   let tag = null;
-  let phase = 'idle'; // idle | generating | awaiting | grading | feedback
+  let phase = 'idle';
   let gradeResult = null;
   let chosenTile = null;
   let metadata = null;

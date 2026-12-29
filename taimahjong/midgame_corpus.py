@@ -116,7 +116,6 @@ def build_stratified_corpus(per_stage: int, seed: int) -> tuple[MidgameCase, ...
 
 
 def case_document(case: MidgameCase) -> dict:
-    """JSON-safe true state, retaining meld/kong and river provenance."""
     data = asdict(case)
     data.update(wall_remaining=case.wall_remaining, stage=case.stage, dealer_seat=DEALER_SEAT)
     data["state"]["config"] = {"scheme_id": case.state.config.scheme_id}

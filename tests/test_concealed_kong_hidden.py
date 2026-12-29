@@ -78,7 +78,7 @@ def test_ev_rank_samples_the_hidden_kong_without_seeing_it():
     results = []
     for tile in (WHITE, GREEN):
         players = _table(tile)
-        players[0].hand[14] += 1  # the drawn tile
+        players[0].hand[14] += 1
         position = _trainer_position(0, 14, players, 50, 1)
         ranked = ev_rank(
             position.hand, [o.view() for o in position.opponents], position.public_counts,

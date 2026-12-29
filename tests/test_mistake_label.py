@@ -26,7 +26,6 @@ def _entry(discard, attack_ev):
 
 
 def _grade(position, *, chosen_rank=1, ev_delta=0.5):
-    """A graded mistake over three legal discards from the real position."""
     tiles = [tile for tile, count in enumerate(position.hand) if count][:3]
     ranked = tuple(_entry(tile, 3.0 - index) for index, tile in enumerate(tiles))
     return QuizGrade(
@@ -43,7 +42,6 @@ class _Answer:
 
 @pytest.fixture
 def sdk(monkeypatch):
-    """Install a stub ``typesafe_sdk`` and record every question it is asked."""
     calls = []
     reply = {"answer": _Answer("broke_wide_shape", 0.8), "raise": None}
 

@@ -1,6 +1,5 @@
-// 整場 (trainer): play a full hand with per-decision EV feedback and a
-// persistent scorecard. Sessions live server-side; the session id is kept in
-// sessionStorage so a page reload resumes the same hand.
+// Sessions live server-side; the session id is kept in sessionStorage so a
+// page reload resumes the same hand.
 
 import { post, get, showError } from './api.js';
 import { portraitEl } from './coach.js';
@@ -24,7 +23,6 @@ function callLabel(option) {
   return CALL_LABELS[option.kind];
 }
 
-// The labels below are lists of text and drawn tiles, ready for append().
 function kongLabel(option) {
   return [option.kind === 'concealed' ? '暗槓 ' : '加槓 ', tileMark(option.tile)];
 }
@@ -65,13 +63,13 @@ function outcomeTitle(decision) {
 }
 
 export function trainerScreen(root) {
-  let state = null; // last server session payload
-  let phase = 'boot'; // boot | failed | awaiting | acting | feedback | turns | review
+  let state = null;
+  let phase = 'boot';
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
-  let history = []; // this hand's graded decisions: { decision, feedback }
+  let history = [];
   let reviewIndex = null;
-  let retry = null; // what 再試一次 repeats after a failed start or resume
+  let retry = null;
   // A reply that lands after leaving must not draw over the next screen.
   let left = false;
   window.addEventListener('hashchange', () => { left = true; }, { once: true });
@@ -113,7 +111,6 @@ export function trainerScreen(root) {
     else retry = openTable; // still holds the chosen number, and clears it once dealt
   }
 
-  // Returns whether this screen now shows the new hand.
   async function start(seed, humanSeat, dealerStreak) {
     phase = 'boot';
     render();
@@ -176,7 +173,6 @@ export function trainerScreen(root) {
     render();
   }
 
-  // Show the opponents' discards since public event `since`, then the decision.
   async function playTurns(since) {
     if (left) return;
     frozen = null;
@@ -211,7 +207,6 @@ export function trainerScreen(root) {
     if (frames.length) dropDrawnTile(root);
   }
 
-  // `from` is where a discarded tile was in the hand.
   async function act(move, computingText, from = null) {
     frozen = state.decision;
     phase = 'acting';
@@ -748,7 +743,6 @@ export function trainerScreen(root) {
       root.append(feedbackScreen());
       return;
     }
-    // awaiting: render the server's current decision (or the outcome)
     if (state.decision.type === 'outcome') {
       root.append(outcomeScreen(state.decision));
       const handReview = handReviewEl();

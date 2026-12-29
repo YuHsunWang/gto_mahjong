@@ -2,8 +2,7 @@
 """Reproducible, read-only checks used by the 2026-07 Codex deep review.
 
 This script intentionally does not assert that the current behaviour is
-correct.  It records the behaviour that the review discusses, plus small
-seed/budget convergence samples.  Run from the repository root:
+correct.  Run from the repository root:
 
     python3 scripts/review_validation.py
 """
@@ -73,7 +72,6 @@ def remaining_draws_meld_check() -> dict:
 
 
 def _visible_policy_divergence() -> dict:
-    """Find a production-path state where cumulative own discards alter choice."""
     initial = parse_tiles("123456789m1123p567s")
     initial_visible = (0,) * 34
     pool = [

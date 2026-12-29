@@ -1,6 +1,4 @@
-"""Optional Jev mistake labels for graded discards.
-
-The EV engine already reports *which component* separated the model's discard
+"""The EV engine already reports *which component* separated the model's discard
 from the player's (:func:`taimahjong.quiz.explain` via ``_component_lines``):
 "higher win EV by 0.44 tai", "lower expected loss vs Opponent 2".  It does not
 name the mahjong concept behind that gap, because no component of the rollout
@@ -113,17 +111,13 @@ INSTRUCTIONS = (
 
 @dataclass(frozen=True)
 class MistakeLabel:
-    """One named concept for a graded mistake, above the confidence gate."""
-
     label: str
     confidence: float
     probabilities: dict[str, float]
 
 
 def _discard_shape(grade: QuizGrade, tile: int) -> dict[str, Any]:
-    """Shanten and tile acceptance after one discard, or empty when unavailable.
-
-    ``discard_analysis`` validates hand size against the declared meld count;
+    """``discard_analysis`` validates hand size against the declared meld count;
     a position it rejects simply contributes no shape fields rather than
     failing the label.
     """
@@ -152,9 +146,7 @@ def _entry_state(grade: QuizGrade, entry: Any) -> dict[str, Any]:
 
 
 def build_state(grade: QuizGrade) -> dict[str, Any]:
-    """Assemble the question's state from values the engine already produced.
-
-    Pure and offline, so the state a label was asked about can be inspected
+    """Pure and offline, so the state a label was asked about can be inspected
     and tested without the SDK or a key.
     """
     best_line, chosen_line = _component_lines(grade)
@@ -168,9 +160,7 @@ def build_state(grade: QuizGrade) -> dict[str, Any]:
 
 
 def _is_labelable(grade: QuizGrade) -> bool:
-    """Whether naming a mistake would agree with what the engine claims.
-
-    Two positions are excluded on principle rather than on cost. A discard the
+    """Two positions are excluded on principle rather than on cost. A discard the
     engine did not rank below its own is not a mistake; and when the top pair
     is unresolved, the engine is already telling the player it cannot separate
     those two, so labelling one of them a concept error would contradict the
@@ -198,9 +188,7 @@ def _client() -> Any:
 def label_mistake(
     grade: QuizGrade, *, include_no_concept_error: bool = False,
 ) -> MistakeLabel | None:
-    """Name the concept behind a graded mistake, or ``None`` when unavailable.
-
-    ``None`` is the ordinary answer, not an error path: it means the screen
+    """``None`` is the ordinary answer, not an error path: it means the screen
     shows exactly what it showed before this module existed.
     Lesson matching may retain a confident ``no_concept_error`` internally so
     an explicit abstention does not trigger another advisory request.

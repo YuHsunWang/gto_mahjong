@@ -1,6 +1,4 @@
-"""Exercise table themes, first-paint persistence, contrast and shared surfaces.
-
-PYTHONPATH=. python3 tests/check_theme_switch_browser.py
+"""PYTHONPATH=. python3 tests/check_theme_switch_browser.py
 The real trainer supplies the feedback and result; no game state is fabricated.
 """
 import json
@@ -131,7 +129,6 @@ def check_lobby(browser, url):
                 if width == 1280 or (width == 390 and theme in 'AD'):
                     page.screenshot(path=str(SHOTS / f'r5-{theme}-lobby-{width}.png'), full_page=True)
             page.set_viewport_size({'width': 1280, 'height': 900})
-            # Exercise actual clicks and native Enter activation for every entry.
             for keyboard in (False, True):
                 for index, (route, heading) in enumerate(entries):
                     page.goto(url)
@@ -150,7 +147,6 @@ def check_lobby(browser, url):
                     page.get_by_role('heading', name=heading).wait_for()
                     page.wait_for_load_state('networkidle', timeout=180000)
             page.goto(url)
-        # Settings, the four modes, then the dock with the coach picker last.
         page.goto(url)
         page.locator('.skip-link').focus()
         for selector in ('.home-bar button', *(f'.lobby-card:nth-child({n})' for n in range(1, 5)), *(f'.lobby-dock > :nth-child({n})' for n in range(1, 5))):
@@ -260,9 +256,7 @@ def run(browser, url):
     blocked_select.select_option('D')
     assert blocked_select.input_value() == 'A'
     blocked.close()
-    # Table interaction resumes in landscape after the portrait lobby checks.
     page.set_viewport_size({'width': 1280, 'height': 900})
-    # One real hand supplies a mid-hand discard, coach feedback and result.
     start_trainer(page, url)
     page.locator('.seat--bottom .handrow button.tile').first.wait_for(timeout=180000)
     page.locator('.seat--bottom .handrow button.tile').first.dblclick()

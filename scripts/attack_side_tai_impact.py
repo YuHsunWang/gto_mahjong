@@ -50,8 +50,6 @@ SCHEMES = {"3-1": SCHEME_3_1, "5-2": SCHEME_5_2}
 
 
 def tai_aware_policy(scheme):
-    """Production's offense rule with 台數 weighting switched on."""
-
     def choose(hand17, remaining, melds_declared) -> int:
         return _greedy_discard(
             tuple(hand17), tuple(remaining), melds_declared, scheme, None,

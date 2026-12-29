@@ -1,5 +1,3 @@
-"""Tile-acceptance and discard analysis for Taiwanese mahjong hands."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,8 +8,6 @@ from .tiles import validate_counts
 
 @dataclass(frozen=True)
 class DiscardAnalysis:
-    """The shanten and acceptance result after discarding one tile kind."""
-
     discard: int
     shanten_after: int
     ukeire: dict[int, int]
@@ -21,7 +17,6 @@ class DiscardAnalysis:
 def _validate_hand_size(
     counts: tuple[int, ...] | list[int], melds_declared: int, expected_size: int
 ) -> tuple[tuple[int, ...], int]:
-    """Validate a M1 hand and require one exact concealed hand size."""
     checked = validate_counts(counts)
     current_shanten = shanten(checked, melds_declared)
     if sum(checked) != expected_size:
@@ -32,7 +27,6 @@ def _validate_hand_size(
 
 
 def _validate_visible(visible: tuple[int, ...] | list[int] | None, hand: tuple[int, ...]) -> tuple[int, ...]:
-    """Validate visible tiles and ensure no tile kind has more than four copies."""
     checked = (0,) * 34 if visible is None else validate_counts(visible)
     if any(hand[tile] + checked[tile] > 4 for tile in range(34)):
         raise ValueError("hand and visible tiles cannot contain more than four copies of a tile kind")
@@ -42,9 +36,7 @@ def _validate_visible(visible: tuple[int, ...] | list[int] | None, hand: tuple[i
 def ukeire(
     counts: tuple[int, ...] | list[int], melds_declared: int = 0, visible: tuple[int, ...] | list[int] | None = None
 ) -> dict[int, int]:
-    """Return shanten-improving draws and their remaining unseen copies.
-
-    Tile kinds with zero unseen copies remain in the result when that draw
+    """Tile kinds with zero unseen copies remain in the result when that draw
     would improve shanten; this preserves the complete theoretical acceptance
     set while showing that the tile is unavailable.
     """
@@ -66,7 +58,6 @@ def ukeire(
 def discard_analysis(
     counts: tuple[int, ...] | list[int], melds_declared: int = 0, visible: tuple[int, ...] | list[int] | None = None
 ) -> list[DiscardAnalysis]:
-    """Rank distinct discards from a post-draw hand by shanten and ukeire."""
     expected_size = 17 - 3 * melds_declared if isinstance(melds_declared, int) and not isinstance(melds_declared, bool) else 17
     hand, _ = _validate_hand_size(counts, melds_declared, expected_size)
     seen = _validate_visible(visible, hand)

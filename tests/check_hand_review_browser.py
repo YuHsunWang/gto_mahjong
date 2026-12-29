@@ -1,9 +1,4 @@
-"""Run with PYTHONPATH=. python tests/check_hand_review_browser.py.
-
-Play an 整場 hand against the server on port 8766. Compare the 牌譜 table at
-each frame with the original API decision and verify the replay controls,
-verdicts, explanation, reload, and desktop and landscape phone layouts.
-"""
+"""Run with PYTHONPATH=. python tests/check_hand_review_browser.py."""
 
 import argparse
 import math
@@ -157,7 +152,6 @@ VIEWPORT_PROBLEMS = """() => {
 
 
 def play_hand(page, decision=None):
-    """Discard the first hand tile and pass every call/kong until the outcome."""
     frames = []
     while True:
         page.locator(".outcome, .seat--bottom .handrow button.tile, .callbar .call-btn.pass").first.wait_for(timeout=LONG)
@@ -341,7 +335,6 @@ def run(browser, url, shots):
         page.clock.fast_forward(3000)
         assert_frame(page, frames, len(frames) - 1, colors)
 
-        # Open the costliest decision, then return to the same frame and focus.
         pick = max(range(len(grades)), key=lambda i: (grades[i]["verdict"] != "best", grades[i]["ev_loss"]))
         cells.nth(pick).click()
         shown = assert_frame(page, frames, pick, colors)

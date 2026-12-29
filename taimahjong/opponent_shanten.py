@@ -1,6 +1,4 @@
-"""Observed shanten distribution for an opponent who is not tenpai.
-
-`tenpai_score` answers one question — is this opponent waiting? — and the
+"""`tenpai_score` answers one question — is this opponent waiting? — and the
 production world sampler used to stop there: a hand that failed the tenpai
 draw was filled by drawing uniformly from the unseen pool.  Uniform draws
 almost never land on 1- or 2-shanten, so the sampled opponents were either
@@ -42,7 +40,6 @@ def view_key(opponent: OpponentView, turn: int | None = None) -> str:
 
 
 def counts_from_games(games: list) -> dict:
-    """Tally observed shanten by conditioning cell across self-play games."""
     cells: dict[str, dict[str, int]] = {}
     for game in games:
         for event in game.events:
@@ -63,13 +60,11 @@ def counts_from_games(games: list) -> dict:
 
 
 def _backoff_keys(key: str) -> tuple[str, ...]:
-    """Progressively coarser keys, ending at the pooled marginal."""
     melds, turn, run = key.split("|")
     return (key, f"{melds}|{turn}|*", f"*|{turn}|*", "*|*|*")
 
 
 def _pool(cells: dict[str, dict[str, int]]) -> dict[str, dict[str, int]]:
-    """Add the coarser cells the back-off chain reads."""
     pooled: dict[str, dict[str, int]] = {key: dict(cell) for key, cell in cells.items()}
     for key, cell in cells.items():
         melds, turn, run = key.split("|")
@@ -90,8 +85,6 @@ def document(counts: dict, metadata: dict | None = None) -> dict:
 
 
 class OpponentShanten:
-    """Lookup for P(shanten = k | public state, not tenpai)."""
-
     def __init__(self, document: dict, min_cell_count: int = MIN_CELL_COUNT) -> None:
         if document.get("version") != DOCUMENT_VERSION:
             raise ValueError(
@@ -140,7 +133,6 @@ class OpponentShanten:
         return tuple((shanten, count / total) for shanten, count in entries)
 
     def sample(self, opponent: OpponentView, turn: int | None, quantile: float) -> int | None:
-        """Draw a shanten >= 1 by inverse transform on `quantile` in [0, 1)."""
         distribution = self.distribution(opponent, turn)
         if not distribution:
             return None

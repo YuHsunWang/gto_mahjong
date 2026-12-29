@@ -1,5 +1,3 @@
-// Decision feedback: net-EV comparison, paired-ranking state, and session mix.
-
 import { seatRole } from './table.js';
 import { joined, tileEl, tileMark, tileProse } from './tiles.js';
 import { withCoach } from './coach.js';
@@ -62,9 +60,9 @@ const FOLD_PRINCIPLES = {
   preserve_safe_inventory: '保留重複安全牌，供後續巡目使用',
 };
 
-// Optional Jev concept label for a graded mistake. The server omits it when
-// the decision was not a mistake, when the top pair is unresolved, or when the
-// answer sat under its confidence gate, so an absent label is the normal case.
+// The server omits the Jev mistake label when the decision was not a mistake,
+// when the top pair is unresolved, or when the answer sat under its confidence
+// gate, so an absent label is the normal case.
 const MISTAKE_LABELS = {
   rushed_narrow_wait: '搶窄聽',
   broke_wide_shape: '拆寬型',
@@ -82,7 +80,6 @@ function signed(value, digits = 2) {
   return `${value >= 0 ? '+' : ''}${value.toFixed(digits)}`;
 }
 
-// The words for a pick that gets ≈ instead of a verdict.
 export const TIE_LABEL = '≈ 差不多';
 
 function topPairContains(grade, tile) {
@@ -503,7 +500,6 @@ const BAND_LABELS = Object.fromEntries(
   Object.entries(VERDICT_BANDS).map(([verdict, band]) => [band, VERDICT_LABELS[verdict]]),
 );
 
-// The rail's headline: a verdict seal, the choice, and the gap to the leader.
 // A pick inside an unresolved top pair gets ≈ and no number, as in verdictEl.
 function headlineEl(grade, content) {
   const state = grade.ranking_state || 'clear';
@@ -531,8 +527,7 @@ function headlineEl(grade, content) {
   return withCoach(el, unresolved ? 'unresolved' : grade.verdict, body);
 }
 
-// The choices with their gap to the leader, best first. Each row is
-// { label: nodes, score: { text, band, mine }, tile }.
+// The choices with their gap to the leader, best first.
 function optionListEl(grade, title, mineText, rows) {
   if (!rows.length) return null;
   const section = document.createElement('section');
@@ -574,8 +569,8 @@ function discardListEl(grade, chosenTile) {
       { label: [tileEl(discard, { size: 'sm' })], score: scores[discard], tile: discard })));
 }
 
-// Answers to a call or kong. The server sends no cut-offs for these, so only the
-// leader and the player's own answer carry a verdict.
+// The server sends no cut-offs for call and kong answers, so only the leader
+// and the player's own answer carry a verdict.
 function answerListEl(grade, answers) {
   const unresolved = (grade.ranking_state || 'clear') !== 'clear';
   return optionListEl(grade, '每個選擇和模型領先的差距', '你選的', answers.map(({ index, label, ev }) => {
@@ -617,7 +612,7 @@ export function reviewRailEl({
   grade = null,
   session,
   chosenTile = null,
-  choiceText = null, // text, or a list mixing text with drawn tiles
+  choiceText = null,
   answers = null, // a call's or kong's choices, best first: { index, ev, label() }
   seed = null,
   metadata = null,
@@ -653,7 +648,6 @@ export function reviewRailEl({
     const options = answers ? answerListEl(grade, answers) : discardListEl(grade, effectiveChosen);
     if (options) rail.append(options);
 
-    // Everything the old 摘要 / 選項格 tabs showed, one click away.
     const numbers = answers ? [answerTableEl(answers)] : [];
     if ((grade.ranking_state || 'clear') === 'clear' && grade.best?.discard !== undefined) {
       numbers.push(bestLineEl('模型領先選項：', tileMark(grade.best.discard), `（預期淨得分 ${fixed(grade.best.net_ev)}）`));

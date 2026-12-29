@@ -1,6 +1,4 @@
-"""Invariants for the restricted-strategy empirical endgame game.
-
-The claim is only as good as the tabulation under it, so these pin the
+"""The claim is only as good as the tabulation under it, so these pin the
 properties a broken payoff table would violate: settlement is zero-sum,
 profiles are compared on shared worlds, a best reply really is the row
 maximum, and a role the wall never reaches changes nothing by exactly zero.
@@ -197,7 +195,6 @@ def test_best_reply_is_the_row_maximum():
 
 
 def test_equilibria_have_no_profitable_deviation():
-    """The definition, restated as a check on the returned set."""
     game = build_game(SMALL, sims=3, seed=1)
     for profile in game.equilibria():
         assert game.regret(profile) <= 1e-12, profile
@@ -350,9 +347,7 @@ def test_efficiency_and_oracle_are_one_behaviour_not_two():
 
 
 def test_a_role_the_wall_never_reaches_cannot_change_anything():
-    """The sharpest structural check available: exact zeros.
-
-    With ``w`` tiles left, only roles 1..w ever draw, so a role past that never
+    """With ``w`` tiles left, only roles 1..w ever draw, so a role past that never
     discards and its strategy cannot move any payoff by any amount.  Verified
     2026-08-24 over 4,000 such unit observations at 400 worlds: every gain was
     exactly 0.0, not merely small.  Leaking hidden state would perturb these,
@@ -395,9 +390,7 @@ def test_strategy_set_is_listed_not_inferred():
 
 
 def test_identical_strategies_leave_exactly_nothing_on_the_table():
-    """End-to-end check of the interval with an answer known in advance.
-
-    ``efficiency`` and ``oracle`` never differ on this corpus, so every
+    """``efficiency`` and ``oracle`` never differ on this corpus, so every
     deviation gain is exactly zero unit by unit, and no resample of zeros can
     be anything but zero.  A pipeline that mismatched units between profiles,
     or paired the wrong seat, could not produce this.
@@ -426,9 +419,7 @@ def test_regret_interval_and_regret_agree_on_the_point_estimate():
 
 @pytest.fixture(scope="module")
 def corpus_game():
-    """The corpus game at a budget the two slow claims can both be read off.
-
-    100 worlds costs ~150s and clears zero with room: measured 2026-08-25 on
+    """100 worlds costs ~150s and clears zero with room: measured 2026-08-25 on
     the role-indexed game, world seeds 1/2/3 gave lower bounds
     +0.078/+0.147/+0.087, all naming role 0 -> safety, and none of the three
     put any profile below zero.  The reported measurement is at 400 worlds
@@ -440,9 +431,7 @@ def corpus_game():
 
 @pytest.mark.slow
 def test_the_production_profile_is_shown_not_to_be_an_equilibrium(corpus_game):
-    """The headline result.
-
-    Re-measured 2026-09-05 on the role-indexed game at 26 cases x 100 worlds:
+    """Re-measured 2026-09-05 on the role-indexed game at 26 cases x 100 worlds:
     regret +0.611 tai, 95% CI [+0.152, +1.251] resampling cases, best deviation
     role 0 -- the actor -- to safety.  The interval clearing zero is the whole
     claim; the point estimate alone survived every budget while the equilibrium

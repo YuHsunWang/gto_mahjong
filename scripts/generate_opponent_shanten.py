@@ -39,7 +39,6 @@ HOLDOUT_REMAINDER = 4
 
 
 def _seed_cells(seed: int) -> tuple[int, dict[str, dict[str, int]]]:
-    """Play one seeded game and tally its shanten observations."""
     game = play_game(seed, POLICIES)
     cells: dict[str, dict[str, int]] = {}
     for event in game.events:
@@ -93,7 +92,6 @@ def _total_variation(left: dict[str, int], right: dict[str, int]) -> float:
 
 
 def _quality(fit: dict, holdout: dict, min_cell_count: int) -> dict:
-    """How far the fitted cells sit from untouched games, cell by cell."""
     comparable = []
     for key, holdout_cell in sorted(holdout.items()):
         fit_cell = fit.get(key)

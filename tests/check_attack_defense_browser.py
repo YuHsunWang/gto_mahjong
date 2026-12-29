@@ -1,7 +1,4 @@
-"""Optional browser regression: PYTHONPATH=. python tests/check_attack_defense_browser.py.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
-"""
+"""Optional browser regression: PYTHONPATH=. python tests/check_attack_defense_browser.py."""
 
 import json
 import subprocess

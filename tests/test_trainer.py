@@ -1,5 +1,3 @@
-"""Interactive trainer generator: termination, determinism, and call decisions."""
-
 import pytest
 
 from taimahjong.config import DEFAULT_RULES, RulesConfig
@@ -36,7 +34,7 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
 
     from taimahjong.tiles import parse_tiles
 
-    tile = 19  # 2s
+    tile = 19
     waiting = list(parse_tiles("111m456789p234s55789s"))
     waiting[tile] -= 1
     hand_tiles = [index for index, copies in enumerate(waiting) for _ in range(copies)]
@@ -78,7 +76,6 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
 
 
 def _deal_waiting_hand(monkeypatch, winner, draws):
-    """Give ``winner`` a hand waiting on 2s and stack the wall; nobody declares, bots discard what they draw."""
     from random import Random
     from types import SimpleNamespace
 
@@ -139,8 +136,7 @@ def test_a_call_or_kong_by_anyone_ends_the_first_draw_window():
 
 
 def _play(seed, pick, call_pick=lambda decision: None):
-    """Drive one game; ``pick`` chooses each discard, ``call_pick`` each call
-    (default: pass every call, so the human stays concealed)."""
+    """By default every call is passed, so the human stays concealed."""
     gen = play_trainer(seed, human_seat=0)
     item = next(gen)
     decisions = []
@@ -155,7 +151,7 @@ def _play(seed, pick, call_pick=lambda decision: None):
 
 def test_human_gets_no_discard_calls_with_four_or_fewer_live_tiles(monkeypatch):
     # House rule (owner, 2026-11-27): the <= 4 live-tile cutoff also hides the
-    # human's chi/pon/大明槓 prompt; read the generator's wall when it asks.
+    # human's chi/pon/大明槓 prompt.
     import sys
     import taimahjong.trainer as trainer_module
     seen = []
@@ -173,7 +169,7 @@ def test_human_gets_no_discard_calls_with_four_or_fewer_live_tiles(monkeypatch):
 
 def test_trainer_games_terminate_with_valid_outcomes():
     for seed in range(1, 16):
-        decisions, outcome = _play(seed, _discard_drawn)  # passes all calls
+        decisions, outcome = _play(seed, _discard_drawn)
         assert outcome.outcome in {"tsumo", "ron", "draw"}
         assert outcome.turns > 0
         # Passing every call keeps the human concealed: no declared meld.
@@ -236,8 +232,6 @@ def test_trainer_validates_arguments():
     with pytest.raises(ValueError):
         next(play_trainer(True))
 
-
-# --- Phase 2a: pon/chi call decisions ---
 
 def test_human_is_offered_legal_pon_that_does_not_improve_shanten():
     from taimahjong.selfplay import Player, _cached_analysis, _cached_shanten
@@ -320,7 +314,6 @@ def test_post_call_world_counts_consumed_tiles_and_claimed_discard_once(monkeypa
 
 
 def _open_kong_offer():
-    """A tenpai-ish hand offered 大明槓 or 碰 on 1m, one draw before the end."""
     from dataclasses import replace
 
     from taimahjong.selfplay import _cached_shanten
@@ -366,10 +359,10 @@ def test_an_offered_open_kong_is_not_simulated_unless_it_is_taken(monkeypatch):
 
 @pytest.mark.parametrize("kong, graded", [
     # (mean, standard error) around 過 = 1.0 ± 0.05; 碰 is worth less.
-    ((-1.0, 0.05), ("mistake", 2.0)),  # clearly worse
-    ((3.0, 0.05), ("best", 0.0)),  # clearly better
+    ((-1.0, 0.05), ("mistake", 2.0)),
+    ((3.0, 0.05), ("best", 0.0)),
     ((0.7, 0.15), None),  # 0.3 worse, but the noise alone could do that
-    ((1.0, 0.0), None),  # the same
+    ((1.0, 0.0), None),
 ])
 def test_a_taken_open_kong_is_graded_only_when_the_gap_is_larger_than_its_noise(monkeypatch, kong, graded):
     from types import SimpleNamespace
@@ -472,7 +465,6 @@ def test_taking_open_kong_draws_replacement_and_records_kong():
 
 
 def _first_call(seed_range=range(1, 20)):
-    """Return the first TrainerCallDecision offered, passing everything before."""
     for seed in seed_range:
         gen = play_trainer(seed, human_seat=0)
         item = next(gen)
@@ -509,7 +501,6 @@ def test_evaluate_call_is_deterministic_and_refines_best_and_chosen():
     assert decision is not None, "expected a call decision in seeds 1-19"
     a = evaluate_call(decision)
     b = evaluate_call(decision)
-    # Fixed CRN base seed -> identical refined best and verdict for passing.
     assert a.best_ev == b.best_ev
     assert a.best_index == b.best_index
     assert a.verdict_for(None) == b.verdict_for(None)
@@ -682,7 +673,7 @@ def test_taking_a_call_opens_hand_and_game_terminates():
             if isinstance(item, TrainerCallDecision) and not took:
                 took = True
                 called_from = (item.discarder, item.offered_tile)
-                item = gen.send(0)  # take the first offered call
+                item = gen.send(0)
             elif isinstance(item, TrainerDecision):
                 if took and item.position.own_melds:
                     saw_open = True
@@ -707,13 +698,11 @@ def test_trainer_rejects_invalid_call_choice():
         while not isinstance(item, TrainerOutcome):
             if isinstance(item, TrainerCallDecision):
                 with pytest.raises(ValueError):
-                    gen.send(999)  # out-of-range option index
+                    gen.send(999)
                 return
             item = gen.send(_discard_drawn(item.position) if isinstance(item, TrainerDecision) else None)
     pytest.fail("no call decision in seeds 1-19")
 
-
-# --- M6: self-draw kong decisions ---
 
 def test_human_kong_options_use_legality_without_a_shanten_filter():
     """Four-in-hand 暗槓 and a pon's fourth 加槓 are offered even when the
@@ -979,8 +968,6 @@ def test_human_added_kong_can_be_robbed_and_skip_reaches_discard(monkeypatch):
     assert replace(outcome, human_dealt_in=False).headline == "對手被別家胡（座位 1）"
 
 
-# --- M4: 連莊 state machine and dealer-aware trainer positions ---
-
 def test_streak_increments_on_dealer_win_and_draw():
     # 流局連莊 + a dealer win both keep the dealer on seat 0 and grow the streak;
     # the human's seat is unchanged. This is the rule the trainer chains between
@@ -1114,7 +1101,7 @@ def test_trainer_position_preserves_discards_called_out_of_river():
     assert opponent.view().lookup_turn == 7
 
 
-# --- 過水 (#136) -------------------------------------------------------------
+# 過水 (#136)
 
 _WAIT_2S = 19  # the waiting hand below wins on 2s or 5s
 _WAIT_5S = 22
@@ -1122,10 +1109,7 @@ _NEUTRAL = 8  # 9m: completes nothing and offers no call to anyone
 
 
 def _furiten_game(monkeypatch, human_seat, draws, waiting_seats=None, rules=DEFAULT_RULES, declare=False):
-    """A fixed deal: waiting seats hold a 2s/5s wait, bots discard what they draw.
-
-    ``draws`` lists the live draws in turn order from the dealer (seat 0).
-    The wall repeats tiles beyond four copies, so the declaration EV (which
+    """The wall repeats tiles beyond four copies, so the declaration EV (which
     samples the unseen tiles) is replaced by a fixed answer.
     """
     from random import Random

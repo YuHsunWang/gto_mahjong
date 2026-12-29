@@ -73,7 +73,6 @@ def _ranking(position, analysis):
 
 
 def test_parallel_ranking_equals_serial_ranking(monkeypatch, context):
-    # Production pilot, survivor and fold phases with calibrated RON claims.
     monkeypatch.setattr(quiz, "REFINE_SIMS", 40)
     position = quiz.generate_position(7, context)
     serial = _ranking(position, context)

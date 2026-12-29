@@ -1,7 +1,6 @@
 """Browser check: a discard flies to the river and the other seats play one at a time.
 
 Run from the repo root: PYTHONPATH=. python tests/check_motion_browser.py
-It starts its own server.
 """
 
 import subprocess
@@ -14,7 +13,6 @@ from playwright.sync_api import sync_playwright
 PORT = 8767
 URL = f"http://127.0.0.1:{PORT}"
 LONG = 120_000
-# Log every flight: which river the tile lands in, and how far it travelled.
 RECORD = """(() => {
   window.flights = [];
   const animate = Element.prototype.animate;
