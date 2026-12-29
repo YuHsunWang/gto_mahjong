@@ -80,7 +80,8 @@ def test_parallel_ranking_equals_serial_ranking(monkeypatch, context):
     monkeypatch.setattr(rollout_parallel, "_workers", 4)
     forks = _count_forks(monkeypatch)
     parallel = _ranking(position, context)
-    assert forks, "the ranking never used the workers"
+    # Every batch forks its workers anew, so the fold shares the survivors' batch.
+    assert len(forks) == 2, "expected one batch for the pilot and one for the rest"
     quiz._display_rank_cached.cache_clear()
     assert parallel == serial
     assert [entry.net_ev for entry in parallel] == [entry.net_ev for entry in serial]

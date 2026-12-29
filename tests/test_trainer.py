@@ -348,11 +348,21 @@ def test_open_kong_call_can_be_evaluated_and_graded(monkeypatch):
     monkeypatch.setattr(trainer.quiz, "EV_SIMS", 1)
     monkeypatch.setattr(trainer.quiz, "REFINE_SIMS", 2)
     monkeypatch.setattr(trainer.quiz, "ESCALATE_SIMS", 3)
+    budgets = []
+    kong_ev = trainer._open_kong_call_ev
 
+    def spy(decision, option, base_seed, sims, *args):
+        budgets.append(sims)
+        return kong_ev(decision, option, base_seed, sims, *args)
+
+    monkeypatch.setattr(trainer, "_open_kong_call_ev", spy)
     evaluation = evaluate_call(decision, seed=41)
     other_choice = None if evaluation.best_index == 0 else 0
 
     assert len(evaluation.option_evs) == 1
+    # It ranks a hand per replacement tile, by far the slowest value on the
+    # screen, and a cheap first pass would select nothing.
+    assert budgets == [trainer.quiz.REFINE_SIMS]
     assert evaluation.verdict_for(other_choice).verdict in {
         "best", "good", "inaccuracy", "mistake",
     }

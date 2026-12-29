@@ -928,7 +928,9 @@ def test_crn_reuses_the_same_wall_order_for_every_candidate(monkeypatch):
         players, wall, acting_seat, next_seat, discard, discard_policy, rng,
         **kwargs,
     ):
-        choices.setdefault(discard, []).append(
+        # The fold continuation of a discard runs in the same batch as its push.
+        folding = kwargs["acting_discard_policy"] is not None
+        choices.setdefault((discard, folding), []).append(
             None if not wall else rng.randrange(len(wall))
         )
         return rollout.TerminalMixture(((
@@ -954,8 +956,9 @@ def test_crn_reuses_the_same_wall_order_for_every_candidate(monkeypatch):
         next_seat=state.next_seat,
     )
 
-    schedules = [schedule[:12] for schedule in choices.values()]
-    assert schedules
+    schedules = list(choices.values())
+    assert len(schedules) > 2 and all(len(schedule) == 12 for schedule in schedules)
+    assert sum(folding for _, folding in choices) == 1
     assert all(schedule == schedules[0] for schedule in schedules[1:])
 
 
