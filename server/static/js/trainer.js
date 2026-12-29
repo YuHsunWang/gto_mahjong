@@ -232,7 +232,8 @@ export function trainerScreen(root) {
         step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
-      // 胡／過 is not graded (no feedback), so it skips the feedback screen.
+      // 胡／過, and a 大明槓 the model cannot settle, are not graded (no
+      // feedback), so they skip the feedback screen.
       if (feedback) {
         record('trainer', feedback, state.scheme.id);
         addToHistory({ step, decision: frozen, feedback });
@@ -548,13 +549,14 @@ export function trainerScreen(root) {
     return bar;
   }
 
-  // The choices of a call or kong for the coach, highest estimate first.
+  // The choices of a call or kong for the coach, highest estimate first. An
+  // offered 大明槓 the player did not take has no estimate and no row.
   function answerRows(decision) {
     return [null, ...decision.options.keys()].map((index) => ({
       index,
       ev: index === null ? feedback.pass_ev : feedback.option_evs[index],
       label: () => optionLabel(decision, index),
-    })).sort((a, b) => b.ev - a.ev);
+    })).filter(({ ev }) => ev !== null).sort((a, b) => b.ev - a.ev);
   }
 
   function outcomeScreen(decision) {
