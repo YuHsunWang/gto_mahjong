@@ -90,7 +90,11 @@ export function trainerScreen(root) {
   function addToHistory(item) {
     if (read('sessionStorage', SESSION_KEY) !== state.session_id) return;
     const known = [...loadHistory(state.session_id), ...history, item];
-    history = [...new Map(known.map((entry) => [entry.step, entry])).values()].sort((a, b) => a.step - b.step);
+    // Entries saved before they carried a step are earlier in the hand; their
+    // decision tells them apart, so one key cannot swallow them all.
+    const key = (entry) => entry.step ?? JSON.stringify(entry.decision);
+    history = [...new Map(known.map((entry) => [key(entry), entry])).values()]
+      .sort((a, b) => (a.step ?? -1) - (b.step ?? -1));
     saveHistory();
   }
 

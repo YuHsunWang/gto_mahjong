@@ -333,6 +333,19 @@ test('a reply that lands after coming back adds its decision instead of replacin
   assert.deepEqual(saved(), ['first', 'second']);
 });
 
+test('decisions saved before entries carried a step survive the next grade', async () => {
+  const { root } = setup([
+    { status: 200, body: payload(3, before) },
+    { status: 200, body: payload(4, after, { feedback: { ...grade, tag: 'new' } }) },
+  ]);
+  const old = (tag, cutoff) => ({ decision: decision(cutoff, 0), feedback: { ...grade, tag } });
+  sessionStorage.setItem('mj-trainer-history', JSON.stringify({ id: 'resync-session', items: [old('old-1', 3), old('old-2', 5)] }));
+  await settle();
+  discard(root); await settle();
+  const saved = JSON.parse(sessionStorage.getItem('mj-trainer-history')).items.map((item) => item.feedback.tag);
+  assert.deepEqual(saved, ['old-1', 'old-2', 'new']);
+});
+
 test('a late reply of the last hand leaves the next hand\'s record alone', async () => {
   const { root } = setup([{ status: 200, body: payload(1, before) }, { status: 200, body: payload(2, outcome, { feedback: grade }) }]);
   await settle(); discard(root); leave();
