@@ -10,7 +10,7 @@ import {
 } from './motion.js';
 import { joined, tileEl, tileMark } from './tiles.js';
 import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js';
-import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
+import { reviewRailEl, TIE_LABEL, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeParams } from './scheme.js';
 
@@ -296,7 +296,7 @@ export function trainerScreen(root) {
       ['good', VERDICT_LABELS.good, hand.counts.good],
       ['inaccuracy', VERDICT_LABELS.inaccuracy, hand.counts.inaccuracy],
       ['mistake', VERDICT_LABELS.mistake, hand.counts.mistake],
-      ['unresolved', '≈ 無法區分', hand.unresolved],
+      ['unresolved', '≈ 不計分', hand.unresolved],
     ].forEach(([key, label, count]) => {
       const item = document.createElement('li');
       item.dataset.verdict = key;
@@ -378,11 +378,12 @@ export function trainerScreen(root) {
     timeline.setAttribute('role', 'group');
     timeline.setAttribute('aria-label', '牌譜時間軸');
     const verdicts = history.map(({ feedback: grade }) => choiceIsUnresolved(grade) ? 'unresolved' : grade.verdict);
+    const verdictText = (index) => (verdicts[index] === 'unresolved'
+      ? TIE_LABEL : VERDICT_LABELS[verdicts[index]] || verdicts[index]);
     const cells = verdicts.map((verdict, index) => {
       const cell = replayButton(String(index + 1), () => jump(index));
       cell.className = `replay-cell ${verdict}`;
-      const label = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
-      cell.setAttribute('aria-label', `第 ${index + 1} 手，${label}`);
+      cell.setAttribute('aria-label', `第 ${index + 1} 手，${verdictText(index)}`);
       return cell;
     });
     timeline.append(...cells);
@@ -439,7 +440,7 @@ export function trainerScreen(root) {
       const verdict = verdicts[frame];
       progress.textContent = `第 ${frame + 1} / ${history.length} 手`;
       pill.className = `replay-pill ${verdict}`;
-      pill.textContent = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
+      pill.textContent = verdictText(frame);
       choice.replaceChildren(...choiceLabel(decision, grade));
       recommendation.replaceChildren('模型建議：', ...recommendationLabel(decision, grade));
       prev.setAttribute('aria-disabled', String(frame === 0));

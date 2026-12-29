@@ -36,7 +36,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from taimahjong import rollout_parallel
+from taimahjong import drill_bank, rollout_parallel
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
 from taimahjong.attack_defense import grade as grade_attack_defense
 from taimahjong.calibration import Calibration
@@ -52,7 +52,7 @@ from taimahjong.danger import (
     parse_river,
     tenpai_score,
 )
-from taimahjong.endgame import EndgamePosition, generate_endgame_position
+from taimahjong.drill_bank import DrillQuestion
 from taimahjong.ev import (
     EVRankEntry,
     TileAccounting,
@@ -71,7 +71,6 @@ from taimahjong.quiz import (
     QuizGrade,
     QuizPosition,
     explain,
-    generate_position,
     grade,
     prepare_grade,
     scaled_threshold,
@@ -265,7 +264,6 @@ def _position_payload(position: QuizPosition) -> dict[str, Any]:
         "draws_remaining": position.draws_remaining,
         "is_dealer": position.is_dealer,
         "dealer_streak": position.dealer_streak,
-        "candidate_ev_gap": position.candidate_ev_gap,
     }
 
 
@@ -427,16 +425,6 @@ class GradeRequest(SchemeRequest):
     tile: int
 
 
-@lru_cache(maxsize=128)
-def _quiz_position(seed: int, analysis: AnalysisContext) -> QuizPosition:
-    return generate_position(seed, analysis)
-
-
-@lru_cache(maxsize=128)
-def _endgame_position(seed: int, analysis: AnalysisContext) -> EndgamePosition:
-    return generate_endgame_position(seed, analysis)
-
-
 def _new_seed(requested: int | None) -> int:
     return _RANDOM.randrange(1, 1_000_000) if requested is None else requested
 
@@ -449,47 +437,64 @@ def _engine(call, *args):
         raise HTTPException(status_code=422, detail=str(error))
 
 
+def _drill_question(mode: str, requested: int | None) -> tuple[int, DrillQuestion, QuizPosition]:
+    number = drill_bank.question_number(mode, _new_seed(requested))
+    return number, *drill_bank.question(mode, number)
+
+
+# The ranking of the drill question on screen, started while the player thinks.
+_DRILL_RANKING: tuple[Any, Future] | None = None
+
+
+def _drill_new(mode: str, request: SeedRequest) -> dict[str, Any]:
+    global _DRILL_RANKING
+    analysis = _analysis_context(request)
+    number, question, position = _engine(_drill_question, mode, request.seed)
+    if _PRECOMPUTER is not None:
+        _DRILL_RANKING = (
+            (position, analysis),
+            _PRECOMPUTER.submit(prepare_grade, position, analysis.game.scheme, analysis),
+        )
+    return {
+        # The question's number in the bank is what a client sends back.
+        "position": {**_position_payload(position), "seed": number},
+        "tag": question.tag(analysis.game.scheme_id),
+        **_analysis_payload(analysis),
+    }
+
+
+def _drill_grade(mode: str, request: GradeRequest) -> dict[str, Any]:
+    analysis = _analysis_context(request)
+    _, question, position = _engine(_drill_question, mode, request.seed)
+    started = _DRILL_RANKING
+    if started is not None and started[0] == (position, analysis):
+        _wait_for(started[1])
+    result = _engine(grade, position, request.tile, analysis.game.scheme, analysis)
+    return {
+        "grade": _grade_payload(result),
+        "tag": question.tag(analysis.game.scheme_id),
+        **_analysis_payload(analysis),
+    }
+
+
 @app.post("/api/quiz/new")
 def quiz_new(request: SeedRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    position = _engine(_quiz_position, _new_seed(request.seed), analysis)
-    return {"position": _position_payload(position), **_analysis_payload(analysis)}
+    return _drill_new("quiz", request)
 
 
 @app.post("/api/quiz/grade")
 def quiz_grade(request: GradeRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    position = _engine(_quiz_position, request.seed, analysis)
-    result = _engine(grade, position, request.tile, analysis.game.scheme, analysis)
-    return {"grade": _grade_payload(result), **_analysis_payload(analysis)}
+    return _drill_grade("quiz", request)
 
 
 @app.post("/api/endgame/new")
 def endgame_new(request: SeedRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    drill = _engine(_endgame_position, _new_seed(request.seed), analysis)
-    return {
-        "position": _position_payload(drill.position),
-        "tag": drill.tag,
-        "defense_policy": (
-            None
-            if drill.defense_policy is None
-            else _entry_payload(drill.defense_policy)
-        ),
-        **_analysis_payload(analysis),
-    }
+    return _drill_new("endgame", request)
 
 
 @app.post("/api/endgame/grade")
 def endgame_grade(request: GradeRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    drill = _engine(_endgame_position, request.seed, analysis)
-    result = _engine(grade, drill.position, request.tile, analysis.game.scheme, analysis)
-    return {
-        "grade": _grade_payload(result),
-        "tag": drill.tag,
-        **_analysis_payload(analysis),
-    }
+    return _drill_grade("endgame", request)
 
 
 class AttackDefenseNewRequest(ApiRequest):
@@ -654,8 +659,10 @@ def _await_precompute(session: _TrainerSession):
     cancelled or failed, the inline call recomputes and reports any error.
     """
     future, session.precompute = session.precompute, None
-    if future is None:
-        return None
+    return None if future is None else _wait_for(future)
+
+
+def _wait_for(future: Future):
     try:
         return future.result()
     except (CancelledError, Exception):

@@ -81,7 +81,7 @@ def verdict_class(grade):
 
 
 def expected_pill(grade):
-    return "≈ 無法區分" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
+    return "≈ 差不多" if _tied(grade) else VERDICT_LABELS[grade["verdict"]]
 
 
 READ_REVIEW = """() => {

@@ -82,6 +82,9 @@ function signed(value, digits = 2) {
   return `${value >= 0 ? '+' : ''}${value.toFixed(digits)}`;
 }
 
+// The words for a pick that gets ≈ instead of a verdict.
+export const TIE_LABEL = '≈ 差不多';
+
 function topPairContains(grade, tile) {
   const gap = grade?.top1_vs_top2;
   return gap && (tile === gap.top_discard || tile === gap.runner_up_discard);
@@ -98,7 +101,7 @@ export function verdictEl(verdict, marginal, evDelta, text, {
   const badge = document.createElement('span');
   badge.className = 'badge';
   if (unresolvedChoice) {
-    badge.textContent = rankingState === 'uncertain' ? '≈ 無法區分' : '≈ 差異很小';
+    badge.textContent = TIE_LABEL;
   } else {
     badge.textContent = VERDICT_LABELS[verdict] || verdict;
     if (marginal && rankingState === 'clear') badge.textContent += '（邊緣）';
@@ -303,8 +306,8 @@ export function rankingBannerEl(grade) {
   const banner = document.createElement('p');
   banner.className = `ranking-banner ranking-banner--${state}`;
   banner.textContent = state === 'uncertain'
-    ? '標 ≈ 的選擇，模擬分不出高下，當作一樣好。'
-    : '標 ≈ 的選擇，分數有先後，但差距很小。';
+    ? '≈ 差不多，模擬分不出高下'
+    : '≈ 差不多，差距很小';
   return banner;
 }
 
@@ -408,11 +411,11 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
     qualityRow(VERDICT_LABELS.good, session.counts.good, 'q-correct'),
     qualityRow(VERDICT_LABELS.inaccuracy, session.counts.inaccuracy, 'q-inaccuracy'),
     qualityRow(VERDICT_LABELS.mistake, session.counts.mistake, 'q-wrong'),
-    qualityRow('排名無法分辨', session.unresolved, 'q-unresolved'),
+    qualityRow('≈ 不計分', session.unresolved, 'q-unresolved'),
   );
   const note = document.createElement('p');
   note.className = 'quality-note';
-  note.textContent = `${session.unresolved} 次排名無法分辨，不計入品質分數。`;
+  note.textContent = `${session.unresolved} 次標 ≈ 的選擇不計入品質分數。`;
   if (session.legacy) note.textContent += ` ${session.legacy} 筆舊紀錄缺少完整分類。`;
   section.append(note);
 
@@ -518,7 +521,7 @@ function headlineEl(grade, content) {
   const line = document.createElement('p');
   line.className = 'delta';
   if (unresolved) {
-    line.textContent = '這一手不計分';
+    line.textContent = '本手不計分';
   } else {
     line.textContent = `預期淨得分差 ${fixed(grade.ev_delta)}`
       + (grade.marginal && state === 'clear' ? '（邊緣）' : '');
@@ -553,7 +556,7 @@ function optionListEl(grade, title, mineText, rows) {
     const pill = document.createElement('span');
     pill.className = `option-pill ${score.band}`;
     pill.textContent = score.band === 'q-unresolved'
-      ? (grade.ranking_state === 'uncertain' ? '無法區分' : '差異很小')
+      ? '差不多'
       : BAND_LABELS[score.band] || '';
     row.append(name, mine, gap, pill);
     list.append(row);
