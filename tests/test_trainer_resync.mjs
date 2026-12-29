@@ -1,5 +1,5 @@
 // Production trainer/API/table/evidence modules; only DOM/storage and HTTP are faked.
-// Run: node --experimental-default-type=module --test tests/test_trainer_resync.mjs
+// Run: node --test tests/test_trainer_resync.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -37,6 +37,7 @@ class Element {
   click() { for (const listener of this.listeners.click || []) listener({}); }
   contains(node) { return node === this || this.children.some(c => c.contains(node)); }
   focus() { document.activeElement = this; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
   querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   querySelectorAll(selector) {
     const matches = node => selector.startsWith('.') ? node.className.split(' ').includes(selector.slice(1)) : node.tagName === selector;
@@ -57,7 +58,9 @@ globalThis.document = {
   querySelectorAll: () => [], activeElement: null,
 };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
-globalThis.window = { scrollTo() {}, location: { hash: '#/trainer' } };
+// Reduced motion: the next decision appears at once (tests/test_motion.mjs covers the turns).
+globalThis.window = { scrollTo() {}, addEventListener() {}, location: { hash: '#/trainer' },
+  matchMedia: () => ({ matches: true }) };
 globalThis.localStorage = storage();
 globalThis.sessionStorage = storage();
 const { trainerScreen } = await import('../server/static/js/trainer.js');
@@ -91,10 +94,9 @@ function expectFrame(root, cutoff, tile) {
   assert.ok(evidence, 'expected the public-evidence rail');
   assert.equal(board.querySelector('.center-stats').querySelector('strong').textContent, String(cutoff), 'board snapshot');
   assert.equal(board.querySelector('.river--right').children[0].getAttribute('aria-label'), `第1張棄牌，${tile === 0 ? '一萬' : '四萬'}`);
-  assert.match(evidence.textContent, new RegExp(`公開來源 resync-hand · 截止 #${cutoff}(?!\\d)`), 'rail must use the board decision, not stale frozen state');
-  assert.match(evidence.textContent, new RegExp(`棄牌 #${cutoff}；截止 #${cutoff}`));
-  assert.match(evidence.textContent, new RegExp(`${tile === 0 ? '一萬' : '四萬'}：報聽後本人牌河證據`), 'rail candidates must come from the same hand');
-  assert.doesNotMatch(evidence.textContent, new RegExp(`棄牌 #${cutoff === 7 ? 11 : 7}；`));
+  assert.match(evidence.title, new RegExp(`公開來源 resync-hand · 截止 #${cutoff}(?!\\d)`), 'rail must use the board decision, not stale frozen state');
+  assert.match(evidence.textContent, new RegExp(`${tile === 0 ? '一萬' : '四萬'}：報聽後自己打過這張`), 'rail candidates must come from the same hand');
+  assert.doesNotMatch(evidence.textContent, /#\d/, 'event numbers stay out of the visible text');
 }
 function setup(responses) {
   globalThis.localStorage = storage();
@@ -185,4 +187,101 @@ test('hand replay explanation keeps the historical board and evidence rather tha
   assert.match(root.querySelector('.current-decision').textContent, /第 1 手/);
   clickText(root, '‹ 回結果');
   assert.ok(root.querySelector('.outcome'));
+});
+
+test('a discard offer names each call by what it does, 大明槓 included', async () => {
+  const offer = { ...before, type: 'call', offered_tile: 0, discarder: 1, options: [
+    { kind: 'kong', meld: [0, 0, 0, 0], consumed: [0, 0, 0] },
+    { kind: 'pon', meld: [0, 0, 0], consumed: [0, 0] },
+    { kind: 'chi', meld: [0, 1, 2], consumed: [1, 2] },
+  ] };
+  const { root } = setup([{ status: 200, body: payload(1, offer) }]);
+  await settle();
+  const names = root.querySelectorAll('.call-btn').map(b => b.children[0]?.textContent || b.textContent);
+  assert.deepEqual(names.slice(0, 3), ['大明槓', '碰', '吃']);
+});
+
+const kongOffer = { ...before, type: 'call', offered_tile: 0, discarder: 1, options: [
+  { kind: 'kong', meld: [0, 0, 0, 0], consumed: [0, 0, 0] },
+  { kind: 'pon', meld: [0, 0, 0], consumed: [0, 0] },
+] };
+
+test('an ungraded 大明槓 goes straight on and adds nothing to the record', async () => {
+  const { root } = setup([
+    { status: 200, body: payload(1, kongOffer) },
+    { status: 200, body: payload(2, before, { feedback: null }) },
+  ]);
+  await settle();
+  root.querySelectorAll('.call-btn')[0].click();
+  await settle();
+  assert.equal(root.querySelector('.current-decision'), null);
+  assert.doesNotMatch(root.textContent, /差不多/);
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(summary('trainer', '3-1').decisions, 0);
+});
+
+test('a 大明槓 that was offered but not taken has no row in the grade', async () => {
+  const passed = { kind: 'call', choice: null, verdict: 'best', ev_delta: 0, ev_loss: 0, best_index: null,
+    pass_ev: 1, option_evs: [null, 0.5], ranking_state: 'clear', indistinguishable_indices: [] };
+  const { root } = setup([
+    { status: 200, body: payload(1, kongOffer) },
+    { status: 200, body: payload(2, before, { feedback: passed }) },
+  ]);
+  await settle();
+  root.querySelectorAll('.call-btn')[2].click();
+  await settle();
+  const list = root.querySelector('.option-list').textContent;
+  assert.match(list, /碰/);
+  assert.doesNotMatch(list, /大明槓/);
+});
+
+test('the average loss per hand leaves out a hand that was never finished', async () => {
+  const lossy = { ...grade, verdict: 'mistake', ev_loss: 2 };
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, outcome, { feedback: lossy, scorecard: { decisions: 1 } }) },
+  ]);
+  const { record, summary } = await import('../server/static/js/stats.js');
+  record('trainer', { ...lossy, ev_loss: 9 }, '3-1');
+  await settle(); discard(root); await settle();
+  assert.equal(summary('trainer', '3-1').loss, 11);
+  assert.equal(summary('trainer', '3-1').hands, 1);
+  assert.equal(summary('trainer', '3-1').avgLossPerHand, 2);
+});
+
+test('a hand with a decision this tab never saw stays out of the average loss', async () => {
+  const lossy = { ...grade, verdict: 'mistake', ev_loss: 1 };
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, after, { feedback: lossy, scorecard: { decisions: 1 } }) },
+    { status: 409, body: { detail: 'stale step' } }, // another tab played on to the end
+    { status: 200, body: payload(9, outcome, { scorecard: { decisions: 5 } }) },
+  ]);
+  await settle(); discard(root); await settle();
+  clickText(root, '下一手 ▶');
+  discard(root); await settle();
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(summary('trainer', '3-1').hands, 1);
+  assert.equal(summary('trainer', '3-1').avgLossPerHand, null, 'a partial loss must not pass for the whole hand');
+});
+
+test('a numbered deal is used once, also when only the retry succeeds', async () => {
+  const { requests } = setup([{ status: 200, body: payload(1, before) }]);
+  await settle();
+  globalThis.sessionStorage = storage();
+  globalThis.window.sessionStorage = sessionStorage;
+  sessionStorage.setItem('mj-next-seed', '77');
+  const replies = [{ status: 500, body: { detail: 'down' } }, { status: 200, body: payload(0, before) }];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    const reply = replies.shift();
+    return { ok: reply.status === 200, status: reply.status, json: async () => structuredClone(reply.body) };
+  };
+  const root = new Element('main');
+  trainerScreen(root);
+  await settle();
+  clickText(root, '再試一次');
+  await settle();
+  assert.deepEqual(requests.slice(1).map((r) => r.body.seed), [77, 77], 'the retry deals the chosen number');
+  assert.equal(sessionStorage.getItem('mj-next-seed'), null, 'and the next table is random again');
 });

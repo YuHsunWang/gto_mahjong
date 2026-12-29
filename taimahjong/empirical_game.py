@@ -1,6 +1,4 @@
-"""Empirical game over a restricted strategy set in the shallow endgame.
-
-Step 3 of ``docs/equilibrium-plan.md`` asked for iterated best response until
+"""Step 3 of ``docs/equilibrium-plan.md`` asked for iterated best response until
 convergence.  Over *unrestricted* policies that is not reachable, and for the
 reason ``best_response.py`` already records: a non-acting seat decides only
 after drawing, so its information sets are keyed by a hand that differs in
@@ -92,9 +90,7 @@ def safety(
     hand17: tuple[int, ...], belief: tuple[int, ...],
     opponent_declared: bool = False,
 ) -> int:
-    """Prefer a tile whose copies are already exhausted elsewhere.
-
-    A crude genbutsu stand-in: a tile with no unseen copies left cannot be
+    """A crude genbutsu stand-in: a tile with no unseen copies left cannot be
     waited on by a hand that needs a second copy, so it is the cheapest
     available notion of safety that needs no opponent model.  Falls back to
     efficiency among equally safe tiles, so this is a defensive *tilt* on the
@@ -188,9 +184,7 @@ def profile_payoffs(
     *,
     _decisions: list[dict[_Decision, int]] | None = None,
 ) -> tuple[Fraction, Fraction, Fraction, Fraction]:
-    """Exact per-*role* expectation over draw orders for one world and profile.
-
-    ``profile`` is indexed by role, not by seat: entry ``r`` is the policy of
+    """``profile`` is indexed by role, not by seat: entry ``r`` is the policy of
     the seat that draws ``r`` turns after the actor, and entry 0 is the actor.
     Returned payoffs are indexed the same way.  Everything between is still
     seat-indexed, because the wall, the settlement and the dealer are.
@@ -338,9 +332,7 @@ def _world_payoffs(
 
 @dataclass(frozen=True)
 class Regret:
-    """The largest unilateral gain at a profile, with its sampling interval.
-
-    ``low > 0`` is the only thing that licenses "this profile is not an
+    """``low > 0`` is the only thing that licenses "this profile is not an
     equilibrium"; anything else means the budget did not resolve the question.
     """
 
@@ -352,15 +344,12 @@ class Regret:
 
     @property
     def resolved(self) -> bool:
-        """Does the interval stay clear of zero?"""
         return self.low > 0.0 or self.high < 0.0
 
 
 @dataclass(frozen=True)
 class EmpiricalGame:
-    """Per-role payoffs for every profile over the restricted strategy set.
-
-    The players are roles -- actor, then relative draw order 1, 2, 3 -- not
+    """The players are roles -- actor, then relative draw order 1, 2, 3 -- not
     absolute seats.  Under seat indexing a profile entry meant two different
     things in two halves of the corpus (the actor sits at seat 0 in 13 cases
     and at seat 1 in the other 13), so a payoff row averaged the actor
@@ -383,7 +372,6 @@ class EmpiricalGame:
     sims: int
 
     def best_reply(self, profile: tuple[str, ...], role: int) -> tuple[str, float]:
-        """This role's best strategy and its gain, holding the others fixed."""
         current = self.payoffs[profile][role]
         best_name, best_value = profile[role], current
         for name in self.strategies:
@@ -410,7 +398,6 @@ class EmpiricalGame:
         )
 
     def regret(self, profile: tuple[str, ...]) -> float:
-        """Largest unilateral gain available at ``profile``, in tai."""
         return max(
             self.best_reply(profile, role)[1] for role in range(4)
         )
@@ -418,9 +405,7 @@ class EmpiricalGame:
     def _deviation_gains(
         self, profile: tuple[str, ...],
     ) -> dict[tuple[int, str], tuple[float, ...]]:
-        """Per-case mean paired gain for each (role, alternative) deviation.
-
-        Units arrive as ``sims`` consecutive worlds per case, and the worlds
+        """Units arrive as ``sims`` consecutive worlds per case, and the worlds
         inside one case all share that case's hand, so they are not
         independent draws from the population a claim generalises over.  The
         case is the cluster, as in ``docs/hidden-world-strata.md``; averaging
@@ -454,9 +439,7 @@ class EmpiricalGame:
         seed: int = 7,
         confidence: float = 0.95,
     ) -> Regret:
-        """Bootstrap the regret by resampling whole cases.
-
-        Two things this gets right that the obvious version does not.  The
+        """Two things this gets right that the obvious version does not.  The
         maximum is taken *inside* each resample, so the interval covers the
         selection of which deviation looked best -- picking the winner first
         and bootstrapping only that one reports an interval for a role chosen
@@ -500,9 +483,7 @@ def build_game(
     strategies: tuple[str, ...] = DEFAULT_STRATEGIES,
     rules: RulesConfig = DEFAULT_RULES,
 ) -> EmpiricalGame:
-    """Tabulate every profile's per-role payoff over the corpus.
-
-    Profiles are indexed by role (actor first), so the same profile means the
+    """Profiles are indexed by role (actor first), so the same profile means the
     same thing in a case whose actor sits at seat 0 and one whose actor sits at
     seat 1.  Worlds are sampled once per case and reused across every profile,
     so profile differences are paired under common random numbers.

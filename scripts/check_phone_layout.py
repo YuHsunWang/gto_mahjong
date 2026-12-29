@@ -29,6 +29,12 @@ def wait_for_server(url, process):
     raise RuntimeError(f"server did not respond at {url}")
 
 
+def start_trainer(page, url, seed=1):
+    page.goto(url)
+    page.evaluate("seed => sessionStorage.setItem('mj-next-seed', seed)", str(seed))
+    page.goto(f"{url}/#/trainer")
+
+
 def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
     context = browser.new_context(viewport={"width": width, "height": height})
     page = context.new_page()
@@ -37,10 +43,10 @@ def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
-        page.goto(f"{url}/#/" + route)
         if route == "trainer":
-            page.locator("#tr-seed").fill("1")
-            page.get_by_role("button", name="開始新局").click()
+            start_trainer(page, url)
+        else:
+            page.goto(f"{url}/#/" + route)
         hand = page.locator(".seat--bottom .handrow button.tile")
         hand.first.wait_for(timeout=60000)
         result = page.evaluate("""() => {
@@ -117,10 +123,10 @@ def check_portrait(browser, url, theme):
         assert not page.locator('#rotate-prompt').is_visible()
         assert not page.locator('#app').evaluate('(app) => app.inert')
         for route in ROUTES:
-            page.goto(f'{url}/#/{route}')
             if route == 'trainer':
-                page.locator('#tr-seed').fill('1')
-                page.get_by_role('button', name='開始新局').click()
+                start_trainer(page, url)
+            else:
+                page.goto(f'{url}/#/{route}')
             page.locator('.felt').wait_for(state='attached', timeout=60000)
             page.locator('#rotate-prompt').wait_for()
             assert page.locator('#app').evaluate('(app) => app.inert')
@@ -169,7 +175,7 @@ def check_orientation_requests(browser, url):
             assert page.evaluate("matchMedia('(pointer: coarse)').matches")
             page.evaluate('orientationCalls.length = 0')
             page.locator('.lobby a[href="#/trainer"]').click()
-            page.locator('#tr-seed').wait_for()
+            page.get_by_role('heading', name='整場實戰').wait_for()
             if failure != 'late':
                 page.wait_for_function("orientationCalls.includes('fullscreen')")
                 if failure != 'fullscreen':

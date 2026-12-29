@@ -1,5 +1,3 @@
-// 打牌分析 / 算台 — Streamlit-parity tools over /api/ev/rank and /api/score.
-
 import { post, showError } from './api.js';
 import { tileEl, parseCompact } from './tiles.js';
 import { computingEl } from './table.js';

@@ -1,5 +1,5 @@
-// Thin fetch wrappers over the W1 JSON API. Long EV calls stay synchronous
-// server-side; callers render a computing state before awaiting these.
+// Long EV calls stay synchronous server-side; callers render a computing
+// state before awaiting them.
 
 class ApiError extends Error {
   constructor(status, detail) {

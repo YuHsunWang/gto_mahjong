@@ -49,13 +49,11 @@ def _event(melds=0, turn=8, run=0, shanten=2):
 
 
 def _threatening_view(turn=8, suit="s"):
-    """An opponent on a long tsumogiri run: high tenpai score."""
     river = parse_river(f"1*2*3*4*5*6*7*8*{suit}")[:turn]
     return OpponentView(list(river), [], hand_count=16)
 
 
 def _quiet_view(turn=8, suit="m"):
-    """The same turn count, but every discard came from the hand."""
     river = parse_river(f"1.2.3.4.5.6.7.8.{suit}")[:turn]
     return OpponentView(list(river), [], hand_count=16)
 
@@ -183,7 +181,7 @@ def test_sampled_worlds_reproduce_the_observed_distribution():
         )
         for seat, player in enumerate(world.players):
             if seat == acting_seat:
-                continue  # the acting seat holds the known hand
+                continue
             distance = _production_shanten(tuple(player.hand), len(player.melds))
             if distance <= 0:
                 continue

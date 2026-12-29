@@ -73,14 +73,14 @@ def _ranking(position, analysis):
 
 
 def test_parallel_ranking_equals_serial_ranking(monkeypatch, context):
-    # Production pilot, survivor and fold phases with calibrated RON claims.
     monkeypatch.setattr(quiz, "REFINE_SIMS", 40)
     position = quiz.generate_position(7, context)
     serial = _ranking(position, context)
     monkeypatch.setattr(rollout_parallel, "_workers", 4)
     forks = _count_forks(monkeypatch)
     parallel = _ranking(position, context)
-    assert forks, "the ranking never used the workers"
+    # Every batch forks its workers anew, so the fold shares the survivors' batch.
+    assert len(forks) == 2, "expected one batch for the pilot and one for the rest"
     quiz._display_rank_cached.cache_clear()
     assert parallel == serial
     assert [entry.net_ev for entry in parallel] == [entry.net_ev for entry in serial]
@@ -120,3 +120,21 @@ def test_workers_do_not_inherit_the_servers_signal_handlers(monkeypatch):
         signal.signal(signal.SIGTERM, previous)
     assert all(pid != os.getpid() for pid, _ in results), "the calls must run in workers"
     assert all(is_default for _, is_default in results)
+
+
+def test_an_open_kong_runs_in_parallel_and_equals_serial(monkeypatch, context):
+    """A worker takes whole replacement tiles: neither they nor one tile's trials
+    make a batch of MIN_PARALLEL_CALLS, so the default would run them serially."""
+    from test_trainer import _open_kong_offer
+
+    from taimahjong import trainer
+
+    decision = _open_kong_offer()
+    tables = context.calibration
+    args = (decision, decision.options[0], 41, 60, context.game.scheme, tables.calibration, tables.opponent_shanten)
+    serial = trainer._open_kong_estimate(*args)
+    monkeypatch.setattr(rollout_parallel, "_workers", 4)
+    monkeypatch.setattr(rollout_parallel, "MIN_PARALLEL_CALLS", 100)  # more than all tiles
+    forks = _count_forks(monkeypatch)
+    assert trainer._open_kong_estimate(*args) == serial
+    assert len(forks) == 1

@@ -1,5 +1,3 @@
-"""Check the production evaluator against the pre-optimization definition."""
-
 import random
 
 from taimahjong.shanten import _shanten_unchecked, _shanten_unchecked_reference

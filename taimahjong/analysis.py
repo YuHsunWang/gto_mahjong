@@ -1,5 +1,3 @@
-"""Composition-root analysis configuration and calibration provenance."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,9 +17,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class CalibrationContext:
-    """One immutable model identity plus both loaded lookup facades.
-
-    ``default`` preserves default-table loading for callers without a provider;
+    """``default`` preserves default-table loading for callers without a provider;
     provider fallbacks explicitly carry ``None`` instead.
     """
 
@@ -56,8 +52,6 @@ HEURISTIC_FALLBACK = CalibrationContext(
 
 @dataclass(frozen=True)
 class AnalysisContext:
-    """Game rules and model provenance shared by one analysis path."""
-
     game: GameConfig = DEFAULT_GAME_CONFIG
     calibration: CalibrationContext = CalibrationContext("heuristic-fallback", None)
 
@@ -72,7 +66,6 @@ DEFAULT_ANALYSIS_CONTEXT = AnalysisContext()
 
 
 def _load_opponent_shanten(path: Path) -> tuple[bytes, OpponentShanten] | None:
-    """Read and validate the table shared by provenance and world sampling."""
     try:
         content = path.read_bytes()
         model = OpponentShanten(json.loads(content))
@@ -93,8 +86,6 @@ def _load_opponent_shanten(path: Path) -> tuple[bytes, OpponentShanten] | None:
 
 @dataclass(frozen=True)
 class CalibrationProvider:
-    """Load both EV tables and identify their exact content by one hash."""
-
     path: Path
 
     def load(self) -> CalibrationContext:

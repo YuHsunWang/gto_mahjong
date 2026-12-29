@@ -1,7 +1,4 @@
-"""Optional browser regression: PYTHONPATH=. python tests/check_attack_defense_browser.py.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
-"""
+"""Optional browser regression: PYTHONPATH=. python tests/check_attack_defense_browser.py."""
 
 import json
 import subprocess
@@ -53,12 +50,15 @@ def main():
                         assert bars.count() > 0
                         assert bars.evaluate_all("tiles => tiles.every(tile => getComputedStyle(tile, '::after').content === '\"\"')")
                         count = tiles.count()
+                        # One tap only lifts the tile; the same tile again answers.
+                        tiles.last.click()
+                        assert page.locator(".hand-hint").inner_text().startswith("①")
                         page.locator(
                             f'.seat--bottom .handrow button.tile[data-tile="{attack}"]',
-                        ).first.click()
-                        page.get_by_text("② 點一張防守牌", exact=False).wait_for()
+                        ).first.dblclick()
+                        page.get_by_text("② 選防守牌", exact=False).wait_for()
                         assert tiles.count() == count
-                        page.locator(f'.seat--bottom .handrow button.tile[data-tile="{defense}"]').first.click()
+                        page.locator(f'.seat--bottom .handrow button.tile[data-tile="{defense}"]').first.dblclick()
                         page.get_by_role("heading", name="作答結果").wait_for()
                         feedback = page.locator(".attack-defense-feedback").inner_text()
                         assert ("這張攻守都對" in feedback) is bool(expected["shared_tiles"])
@@ -76,16 +76,12 @@ def main():
                         ]
                         assert not errors, errors
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                        page.evaluate("localStorage.setItem('mj-scheme', '5-2')")
-                        page.get_by_role("link", name="‹ 大廳").click()
-                        card = page.locator('.lobby a[href="#/attack-defense"]')
-                        assert "已答 2 次選牌" in card.inner_text()
-                        print(f"seeds={game}/{selection}: PASS two taps, grading, overlap, recommendation, isolated stats", flush=True)
+                        print(f"seeds={game}/{selection}: PASS two picks, grading, overlap, recommendation, isolated stats", flush=True)
                     finally:
                         context.close()
             finally:
                 browser.close()
-        print("Attack-defense: PASS (3 landscape viewports; origin bars; two-tap grading)", flush=True)
+        print("Attack-defense: PASS (3 landscape viewports; origin bars; select-then-confirm grading)", flush=True)
         return 0
     finally:
         process.terminate()

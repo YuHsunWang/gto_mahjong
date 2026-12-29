@@ -33,8 +33,8 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
       ] }] } };
   const rendered = text(feedback.publicEvidenceEl(decision));
   assert.match(rendered, /上家/);
-  assert.match(rendered, /報聽後本人牌河證據/);
-  assert.match(rendered, /宣告 #1.*棄牌 #7.*截止 #7/);
+  assert.match(rendered, /報聽後自己打過這張（摸切）/);
+  assert.doesNotMatch(rendered, /#\d/);
   assert.match(rendered, /下家：無法判定/);
   assert.match(rendered, /下列以外的牌無法判定.*四萬/, 'a proven tile must not vouch for the others');
   assert.match(rendered, /不代表對其他家安全/);
@@ -48,7 +48,7 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
     const bad = structuredClone(decision); alter(bad);
     const result = text(feedback.publicEvidenceEl(bad));
     assert.match(result, /無法判定/);
-    assert.doesNotMatch(result, /報聽後本人牌河證據/);
+    assert.doesNotMatch(result, /報聽後自己打過這張/);
   }
 });
 const text = (node) => (typeof node === 'string' ? node : node.textContent + node.children.map(text).join(''));

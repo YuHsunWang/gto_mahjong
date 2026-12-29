@@ -1,14 +1,15 @@
-// Hash router + mode home (W3). Screens own the #app root and re-render it.
+// Screens own the #app root and re-render it.
 
 import { drillScreen } from './quiz.js';
 import { attackDefenseScreen } from './attack-defense.js';
 import { trainerScreen } from './trainer.js';
 import { analyzeScreen, scoreScreen } from './tools.js';
 import { lessonsScreen } from './lessons.js';
-import { summary, hasLegacyStats } from './stats.js';
+import { hasLegacyStats } from './stats.js';
 import { tileEl } from './tiles.js';
 import { schemeToggle } from './scheme.js';
-import { modeCard, teacherEl, toolCard } from './lobby.js';
+import { dealControls } from './deal.js';
+import { lobbyDialog, modeCard, teacherEl } from './lobby.js';
 
 const app = document.getElementById('app');
 
@@ -34,21 +35,12 @@ function tableThemeControl() {
 
 // Lobby order also defines the native keyboard focus order.
 const MODES = [
-  { hash: '#/trainer', chars: '整場', desc: '一局打到底，每一手都幫你評分。', statsKey: 'trainer' },
-  { hash: '#/quiz', chars: '單手', desc: '只考最關鍵的那一手。', statsKey: 'quiz' },
-  { hash: '#/endgame', chars: '殘局', desc: '牌快摸完了，要衝還是要守。', statsKey: 'endgame' },
-  { hash: '#/attack-defense', chars: '攻守', desc: '同一手牌，先選進攻，再選防守。', statsKey: 'attack-defense' },
-  { hash: '#/lessons', chars: '教學', desc: '牌效與攻守觀念，六堂短課。', statsKey: null },
+  { hash: '#/trainer', chars: '整場', desc: '打一局，邊打邊學' },
+  { hash: '#/quiz', chars: '單手', desc: '只考關鍵一手' },
+  { hash: '#/endgame', chars: '殘局', desc: '快摸完了，衝或守' },
+  { hash: '#/attack-defense', chars: '攻守', desc: '同一手，攻守各選一張' },
 ];
-
-function statsLine(statsKey) {
-  let stats;
-  try { stats = summary(statsKey, statsKey === 'attack-defense' ? 'drill' : undefined); }
-  catch (_) { return '還沒練過'; }
-  if (!stats.decisions) return '還沒練過';
-  if (statsKey === 'attack-defense') return `已答 ${stats.decisions} 次選牌，正確率 ${stats.qualityScore}%`;
-  return `已答 ${stats.decisions}，品質 ${stats.qualityScore === null ? '—' : `${stats.qualityScore}%`}`;
-}
+const DOCK = [['#/lessons', '教學'], ['#/score', '算台'], ['#/analyze', '打牌分析']];
 
 function homeScreen(root) {
   const bar = document.createElement('header');
@@ -61,61 +53,61 @@ function homeScreen(root) {
   title.textContent = '台灣麻將教室';
   brand.append(crest, title);
 
+  const lobby = document.createElement('section');
+  lobby.className = 'lobby';
+  const heading = document.createElement('h2');
+  heading.className = 'visually-hidden';
+  heading.textContent = '今天練哪一種？';
+  const modes = document.createElement('nav');
+  modes.className = 'lobby-modes';
+  modes.setAttribute('aria-label', '練習模式');
+  modes.append(...MODES.map(modeCard));
+
   const setting = document.createElement('div');
   setting.className = 'home-settings';
   // Other lobby preferences also read storage. A blocked store must still
   // leave the theme control usable with its default A.
-  try { setting.append(schemeToggle(() => route())); } catch (_) {}
-  setting.append(tableThemeControl());
-  const label = document.createElement('label');
-  label.className = 'check';
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  try { box.checked = localStorage.getItem('mj-onetap') === '1'; } catch (_) {}
-  box.addEventListener('change', () => {
-    try { localStorage.setItem('mj-onetap', box.checked ? '1' : '0'); } catch (_) {}
-  });
-  label.append(box, document.createTextNode('打牌免確認（一點即切）'));
-  setting.append(label);
-  bar.append(brand, setting);
-
-  const lobby = document.createElement('section');
-  lobby.className = 'lobby';
-  const heading = document.createElement('h2');
-  heading.textContent = '今天練哪一種？';
-  const modes = document.createElement('nav');
-  modes.className = 'lobby-grid';
-  modes.setAttribute('aria-label', '練習模式');
-  MODES.forEach((mode, index) => modes.append(modeCard(mode, index, mode.statsKey ? statsLine(mode.statsKey) : null)));
-  const tools = document.createElement('div');
-  tools.className = 'lobby-tools';
-  tools.append(
-    toolCard('#/score', '算台', '這手牌胡了幾台', 'count'),
-    toolCard('#/analyze', '打牌分析', '自己擺牌，看每張牌的分數', 'chart'),
-  );
-  modes.append(tools);
-  lobby.append(heading, modes);
-
+  try { setting.append(schemeToggle(() => {})); } catch (_) {}
+  setting.append(tableThemeControl(), ...dealControls());
   const details = document.createElement('details');
   details.className = 'lobby-method';
   const summaryEl = document.createElement('summary');
-  summaryEl.textContent = '分數是怎麼算的';
+  summaryEl.textContent = '評分方式與限制';
   const footnote = document.createElement('p');
   footnote.className = 'footnote';
   let legacyStats = false;
   try { legacyStats = hasLegacyStats(); } catch (_) {}
-  footnote.textContent = '選項只依模型模擬到牌局結束的預期淨得分排序；P(胡牌)、P(流局)與胡牌值只作解讀。'
-    + '校準資料只來自內建機器人，缺表時會明示改用簡化估計，不代表真人牌局。'
-    + '預期淨得分來自反覆隨機模擬：貼著判定門檻的手會自動加碼精算，仍標「（邊緣）」者受殘餘取樣誤差影響。'
-    + '本桌無花牌（花牌建模為獨立的未來里程碑）。'
-    + (legacyStats ? ' 舊版未標底台的統計已保留為舊紀錄，未併入目前方案。' : '');
+  footnote.textContent = '整場、單手和殘局把牌局模擬到結束，依模型的預期淨得分排序；P(胡牌)、P(流局)與胡牌值只作解讀。'
+    + '校準資料只來自內建機器人，不代表真人牌局；缺少校準資料時改用簡化估計，牌桌的「分數是怎麼算的」會寫明。'
+    + '接近聽牌且評分接近門檻時，模型可能增加模擬次數；標示「邊緣」時，結果仍可能受抽樣影響。'
+    + '本桌無花牌。'
+    + (legacyStats ? '舊版未標底台的紀錄未計入。' : '');
   details.append(summaryEl, footnote);
-  lobby.append(details);
 
-  const hall = document.createElement('div');
-  hall.className = 'hall';
-  hall.append(teacherEl(), lobby);
-  root.append(bar, hall);
+  const { aside, picker } = teacherEl();
+  const settings = lobbyDialog('settings', '設定', '完成', setting, details);
+  const coaches = lobbyDialog('coaches', '換教練', '完成', picker);
+  const dock = document.createElement('nav');
+  dock.className = 'lobby-dock';
+  dock.setAttribute('aria-label', '工具');
+  dock.append(...DOCK.map(([hash, name]) => {
+    const link = document.createElement('a');
+    link.href = hash;
+    link.textContent = name;
+    return link;
+  }), dialogButton('換教練', coaches));
+  bar.append(brand, dialogButton('設定', settings));
+  lobby.append(heading, aside, modes, dock);
+  root.append(bar, lobby, settings, coaches);
+}
+
+function dialogButton(name, dialog) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.textContent = name;
+  button.addEventListener('click', () => dialog.showModal());
+  return button;
 }
 
 const ROUTES = {

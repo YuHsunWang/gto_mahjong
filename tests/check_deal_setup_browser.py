@@ -1,13 +1,12 @@
 """Optional browser regression: PYTHONPATH=. python tests/check_deal_setup_browser.py.
 
-The 開局 screen picks the dealer on a seat grid instead of the old `你的座位`
-select. The server still takes `human_seat`: how many seats after the dealer
-the player sits. Picking the wrong button for that number deals the player a
-different seat wind and dealer bonus than the screen shows, so for every
-dealer this check asserts the winds drawn on the grid, the human_seat sent,
-and that a real hand starts and labels the player's seat the same way.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
+開桌 deals at once. Who deals first and which numbered deal come from the lobby
+settings. The server takes `human_seat`: how many seats after the dealer the
+player sits. A wrong number deals the player a different seat wind and dealer
+bonus than was chosen, so for every dealer this check asserts the human_seat
+sent and the winds the table shows. The number is good for one deal; the dealer
+stays. A failed deal offers a retry instead of an endless wait, and a hand that
+the server still has is resumed, never replaced.
 """
 
 import json
@@ -24,6 +23,33 @@ WINDS = {0: "東南西北", 1: "北東南西", 2: "西北東南", 3: "南西北�
 # The player sits this many seats after the dealer (the old select's values).
 HUMAN_SEAT = {0: 0, 1: 3, 2: 2, 3: 1}
 SEATS = ("bottom", "right", "top", "left")
+
+
+def check_failures(page, url):
+    """A dead connection keeps the hand and the settings, and says what to do."""
+    session = page.evaluate("sessionStorage.getItem('mj-trainer-sid')")
+    page.route("**/api/trainer/**", lambda route: route.abort())
+    page.reload()
+    retry = page.get_by_role("button", name="再試一次")
+    retry.wait_for()
+    assert page.evaluate("sessionStorage.getItem('mj-trainer-sid')") == session
+    page.unroute("**/api/trainer/**")
+    retry.click()
+    page.locator(".seat--bottom .handrow .tile").first.wait_for(timeout=180000)
+    assert page.evaluate("sessionStorage.getItem('mj-trainer-sid')") == session
+    # Leaving while a new hand is being dealt must not cover the lobby.
+    page.evaluate("sessionStorage.removeItem('mj-trainer-sid')")
+    held = []
+    page.route("**/api/trainer/new", lambda route: held.append(route))
+    page.reload()
+    page.get_by_text("載入中…").wait_for()
+    page.get_by_role("link", name="‹ 大廳").click()
+    page.locator(".lobby").wait_for()
+    with page.expect_response("**/api/trainer/new", timeout=180000):
+        held[0].continue_()
+    page.wait_for_timeout(300)
+    assert page.locator(".lobby").count() == 1 and page.locator(".felt").count() == 0
+    print("failures: PASS (retry keeps the hand; a late deal stays off the lobby)", flush=True)
 
 
 def main():
@@ -43,26 +69,27 @@ def main():
                         page = context.new_page()
                         errors = []
                         page.on("pageerror", lambda error: errors.append(str(error)))
-                        page.goto(f"{url}/#/trainer")
-                        seats = [page.locator(f'.seat-grid button[data-seat="{i}"]') for i in range(4)]
-                        seats[0].wait_for()
-                        assert page.locator('.seat-grid [aria-pressed="true"]').get_attribute("data-seat") == "0"
-                        seats[dealer].click()
-                        pressed = [seat.get_attribute("aria-pressed") for seat in seats]
-                        assert pressed == ["true" if i == dealer else "false" for i in range(4)], pressed
-                        winds = "".join(seat.locator(".seat-pick-wind").inner_text() for seat in seats)
-                        assert winds == WINDS[dealer], (dealer, winds)
-                        page.locator("#tr-seed").fill("1")
+                        page.goto(url)
+                        if dealer:  # 你 is the default, so the plain path stays covered
+                            page.get_by_role("button", name="設定", exact=True).click()
+                            page.get_by_label("整場誰先做莊").select_option(str(dealer))
+                            page.get_by_label("指定牌局編號").fill("1x")
+                            page.get_by_role("button", name="完成").click()
                         with page.expect_response(lambda r: r.url.endswith("/api/trainer/new"), timeout=180000) as new:
-                            page.get_by_role("button", name="開始新局").click()
+                            page.locator('.lobby a[href="#/trainer"]').click()
                         sent = json.loads(new.value.request.post_data)
-                        assert sent["seed"] == 1 and sent["human_seat"] == HUMAN_SEAT[dealer], sent
+                        assert sent["human_seat"] == HUMAN_SEAT[dealer], sent
+                        assert sent["seed"] == 1 if dealer else sent["seed"] >= 1, sent
                         assert sent["dealer_streak"] == 0, "a new table starts without a streak"
                         assert new.value.ok and new.value.json()["human_seat"] == HUMAN_SEAT[dealer]
                         page.locator(".seat--bottom .handrow .tile").first.wait_for(timeout=180000)
                         shown = [page.locator(f".seat-wind--{side}").get_attribute("aria-label") for side in SEATS]
+                        winds = WINDS[dealer]
                         assert [label.split("，")[1] for label in shown] == [f"{wind}家" for wind in winds], (winds, shown)
                         assert [i for i, label in enumerate(shown) if label.endswith("莊家")] == [dealer], shown
+                        assert page.evaluate("sessionStorage.getItem('mj-next-seed')") is None
+                        if dealer == 3:
+                            check_failures(page, url)
                         assert not errors, errors
                         print(f"dealer={dealer}: PASS winds={winds} human_seat={sent['human_seat']}", flush=True)
                     finally:

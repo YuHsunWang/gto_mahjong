@@ -1,5 +1,5 @@
-// Landscape four-seat table. Each seat keeps its hand along its own edge with its
-// exposed sets at its own right hand, and the rivers surround the centre card.
+// Each seat keeps its hand along its own edge with its exposed sets at its
+// own right hand, and the rivers surround the centre card.
 // Every tile that is not in the viewer's hand has the same size.
 
 import { tileBackEl, tileEl, countsToTiles, faceText } from './tiles.js';
@@ -26,7 +26,7 @@ export function seatRole(seat, viewerSeat) {
 }
 
 // The first discard lies nearest the centre at its owner's left hand, and every
-// further row lies closer to the owner. Returns the cell as [row, column].
+// further row lies closer to the owner.
 function riverCell(position, index, total) {
   const line = Math.floor(index / RIVER_ROW) + 1;
   const back = Math.ceil(total / RIVER_ROW) + 1 - line;
@@ -156,8 +156,6 @@ function opponentSeatEl(position, opponent, viewerSeat) {
   return section;
 }
 
-// The table's only label: each seat's wind on its own side, who deals, who has
-// declared, the turn and the tiles left to draw.
 function centerBox(position) {
   const box = document.createElement('div');
   box.className = 'center-box';
@@ -257,8 +255,6 @@ function coreUnits(...rivers) {
   return 6.9 + 1.18 * (rows[0] + rows[1]);
 }
 
-// handOptions configures the live hand embedded in the bottom band. offeredFrom is
-// the seat whose last discard may be claimed.
 export function feltEl(position, {
   offeredFrom = null,
   offeredTileChosen = false,
@@ -319,7 +315,6 @@ export function handEl(handCounts, {
   const indistinguishableMarked = new Set();
   const scores = marks.scores || {};
   const scored = new Set();
-  const oneTap = localStorage.getItem('mj-onetap') === '1';
 
   tiles.forEach((tile, index) => {
     if (tile === 'gap') {
@@ -358,8 +353,8 @@ export function handEl(handCounts, {
     }
     if (onDiscard) {
       el.addEventListener('click', () => {
-        if (oneTap || lifted === el) {
-          onDiscard(tile);
+        if (lifted === el) {
+          onDiscard(tile, el.getBoundingClientRect());
           return;
         }
         if (lifted) lifted.classList.remove('lifted');
@@ -386,11 +381,8 @@ export function handEl(handCounts, {
   return row;
 }
 
-export function discardHint() {
-  return localStorage.getItem('mj-onetap') === '1' ? '點一張牌打出' : '點一張牌，再點一次打出';
-}
+export const DISCARD_HINT = '點牌選取，再點同一張打出';
 
-// `content` is text, or a list mixing text with drawn tiles.
 export function computingEl(content) {
   const el = document.createElement('div');
   el.className = 'computing';

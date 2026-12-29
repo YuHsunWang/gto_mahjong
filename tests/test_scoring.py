@@ -1,5 +1,3 @@
-"""Known-answer tests for the tai scoring module."""
-
 from dataclasses import replace
 
 import pytest
@@ -277,11 +275,8 @@ def test_max_decomposition_is_chosen():
     assert "three concealed triplets (三暗刻)" in _names(result)
 
 
-# --- Phase 2b Stage 1: kong scoring ---
-
 def test_kong_bloom_on_self_draw_adds_one_tai():
-    # 4 concealed runs + pair + one concealed kong; win by self-draw on the wall.
-    hand = parse_tiles("234567m234p234s55s")  # 14 tiles = 4 sets + pair
+    hand = parse_tiles("234567m234p234s55s")
     context = WinContext(winning_tile=_tile("2s"), self_draw=True, kong_bloom=True)
     result = score_hand(hand, (), context, kongs=((_tile("1z"), True),))
     names = _names(result)
@@ -294,7 +289,7 @@ def test_kong_bloom_on_self_draw_adds_one_tai():
 def test_robbing_the_kong_on_ron_adds_one_tai_and_open_kong_breaks_menqing():
     hand = parse_tiles("234567m234p234s55s")
     context = WinContext(winning_tile=_tile("2s"), robbed_kong=True)
-    result = score_hand(hand, (), context, kongs=((_tile("1z"), False),))  # open kong
+    result = score_hand(hand, (), context, kongs=((_tile("1z"), False),))
     names = _names(result)
     assert "robbing the kong (搶槓)" in names
     assert "concealed hand (門清)" not in names  # open kong breaks 門清
@@ -302,7 +297,7 @@ def test_robbing_the_kong_on_ron_adds_one_tai_and_open_kong_breaks_menqing():
 
 def test_concealed_kongs_count_toward_concealed_triplets():
     # 1 concealed triplet + 2 concealed kongs = 三暗刻.
-    hand = parse_tiles("111m234567p55s")  # 11 tiles = 3 sets + pair (declared_sets=2)
+    hand = parse_tiles("111m234567p55s")
     context = WinContext(winning_tile=_tile("1m"), self_draw=True)
     result = score_hand(hand, (), context, kongs=((_tile("1z"), True), (_tile("2z"), True)))
     assert "three concealed triplets (三暗刻)" in _names(result)
@@ -318,7 +313,7 @@ def test_open_kong_does_not_count_as_concealed_triplet():
 
 
 def test_kong_counts_as_triplet_for_all_triplets():
-    hand = parse_tiles("111222333444m55m")  # 14 tiles, all triplets + pair
+    hand = parse_tiles("111222333444m55m")
     context = WinContext(winning_tile=_tile("5m"), self_draw=True)
     result = score_hand(hand, (), context, kongs=((_tile("1z"), False),))
     assert "all triplets (碰碰胡)" in _names(result)

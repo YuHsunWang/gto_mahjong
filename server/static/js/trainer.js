@@ -1,25 +1,28 @@
-// 整場 (trainer): play a full hand with per-decision EV feedback and a
-// persistent scorecard. Sessions live server-side; the session id is kept in
-// sessionStorage so a page reload resumes the same hand.
+// Sessions live server-side; the session id is kept in sessionStorage so a
+// page reload resumes the same hand.
 
-import { post, get, showError, randomSeed } from './api.js';
+import { post, get, showError } from './api.js';
 import { portraitEl } from './coach.js';
+import { clearNextSeed, nextDeal } from './deal.js';
+import {
+  afterDiscard, dropDrawnTile, flyOpponentDiscard, flyOwnDiscard, reducedMotion, turnFrames, TURN_MS,
+} from './motion.js';
 import { joined, tileEl, tileMark } from './tiles.js';
-import { feltEl, handEl, computingEl, discardHint, seatRole } from './table.js';
-import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
+import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js';
+import { reviewRailEl, TIE_LABEL, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
-import { schemeToggle, schemeParams } from './scheme.js';
-import { withCoach } from './sparrow-coach.js';
+import { schemeParams } from './scheme.js';
 
 const SESSION_KEY = 'mj-trainer-sid';
 const HISTORY_KEY = 'mj-trainer-history';
 const SEAT_LABELS = { 0: '莊家', 1: '莊的下家', 2: '莊的對家', 3: '莊的上家' };
 
+const CALL_LABELS = { chi: '吃', pon: '碰', kong: '大明槓' };
+
 function callLabel(option) {
-  return (option.kind === 'pon' ? '碰' : '吃');
+  return CALL_LABELS[option.kind];
 }
 
-// The labels below are lists of text and drawn tiles, ready for append().
 function kongLabel(option) {
   return [option.kind === 'concealed' ? '暗槓 ' : '加槓 ', tileMark(option.tile)];
 }
@@ -28,7 +31,10 @@ function optionLabel(decision, choice) {
   const isCall = decision.type === 'call';
   if (choice === null) return [isCall ? '過（不鳴）' : '不槓'];
   const option = decision.options[choice];
-  return isCall ? [`${callLabel(option)} `, ...option.meld.map(tileMark)] : kongLabel(option);
+  if (!isCall) return kongLabel(option);
+  // One tile names a 大明槓 too, as for 暗槓 and 加槓: four overran the phone rail.
+  const tiles = option.kind === 'kong' ? option.meld.slice(0, 1) : option.meld;
+  return [`${callLabel(option)} `, ...tiles.map(tileMark)];
 }
 
 function choiceLabel(decision, feedback) {
@@ -57,12 +63,16 @@ function outcomeTitle(decision) {
 }
 
 export function trainerScreen(root) {
-  let state = null; // last server session payload
-  let phase = 'boot'; // boot | setup | awaiting | acting | feedback | review
+  let state = null;
+  let phase = 'boot';
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
-  let history = []; // this hand's graded decisions: { decision, feedback }
+  let history = [];
   let reviewIndex = null;
+  let retry = null;
+  // A reply that lands after leaving must not draw over the next screen.
+  let left = false;
+  window.addEventListener('hashchange', () => { left = true; }, { once: true });
 
   // Kept beside the session id so a reload on the result screen keeps the review.
   function saveHistory() {
@@ -92,8 +102,13 @@ export function trainerScreen(root) {
     const heading = document.createElement('h1');
     heading.textContent = '整場實戰';
     bar.append(back, heading);
-    if (phase === 'setup') bar.append(schemeToggle(() => {}));
     return bar;
+  }
+
+  async function openTable() {
+    const { seed, humanSeat } = nextDeal();
+    if (await start(seed, humanSeat, 0)) clearNextSeed();
+    else retry = openTable; // still holds the chosen number, and clears it once dealt
   }
 
   async function start(seed, humanSeat, dealerStreak) {
@@ -103,67 +118,120 @@ export function trainerScreen(root) {
       state = await post('/api/trainer/new', {
         seed, human_seat: humanSeat, dealer_streak: dealerStreak, ...schemeParams(),
       });
+      if (left) return false;
       sessionStorage.setItem(SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
-      frozen = null;
-      feedback = null;
-      phase = 'awaiting';
     } catch (error) {
+      if (left) return false;
       showError(error);
-      phase = 'setup';
+      phase = 'failed';
+      retry = () => start(seed, humanSeat, dealerStreak);
+      render();
+      return false;
     }
-    render();
+    playTurns(0);
+    return true;
+  }
+
+  // The hand's own loss goes in with its result, so an abandoned hand never
+  // counts. A lost reply or another tab can leave decisions out of this tab's
+  // record; then the loss is unknown and stays out of the average.
+  function recordHand() {
+    const complete = history.length === state.scorecard?.decisions;
+    recordOutcome('trainer', state.session_id, state.scheme.id,
+      complete ? handSummary(history.map((item) => item.feedback)).loss : null);
   }
 
   async function resume() {
     const sessionId = sessionStorage.getItem(SESSION_KEY);
     if (!sessionId) {
-      phase = 'setup';
-      render();
+      await openTable();
       return;
     }
     try {
       state = await get(`/api/trainer/${sessionId}`);
       history = loadHistory(state.session_id);
       if (state.decision.type === 'outcome') {
-        recordOutcome('trainer', state.session_id, state.scheme.id);
+        recordHand();
       }
       // A resumed server decision replaces any rejected in-flight snapshot.
       frozen = null;
       feedback = null;
       phase = 'awaiting';
-    } catch {
-      sessionStorage.removeItem(SESSION_KEY);
-      phase = 'setup';
+    } catch (error) {
+      if (left) return;
+      if (error.status === 404) { // the server no longer has this hand
+        sessionStorage.removeItem(SESSION_KEY);
+        await openTable();
+        return;
+      }
+      showError(error);
+      phase = 'failed';
+      retry = resume;
     }
     render();
   }
 
-  async function act(move, computingText) {
+  async function playTurns(since) {
+    if (left) return;
+    frozen = null;
+    feedback = null;
+    const frames = reducedMotion() ? [] : turnFrames(state.decision, since);
+    if (frames.length) {
+      phase = 'turns';
+      let skipped = false;
+      let wake = null;
+      const board = document.createElement('section');
+      board.className = 'table-board';
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      const skip = document.createElement('button');
+      skip.className = 'btn';
+      skip.textContent = '跳過 ▶';
+      skip.addEventListener('click', () => { skipped = true; wake?.(); });
+      controls.append(skip);
+      for (const [index, { seat, position }] of frames.entries()) {
+        const river = position.opponents.find((opponent) => opponent.seat === seat).river;
+        const table = feltEl(position, { newRiverFrom: new Map([[seat, river.length - 1]]) });
+        board.replaceChildren(table, controls);
+        if (index === 0) root.replaceChildren(header(), workspace(board));
+        flyOpponentDiscard(table, seat);
+        await new Promise((resolve) => { wake = resolve; setTimeout(resolve, TURN_MS); });
+        if (left) return;
+        if (skipped) break;
+      }
+    }
+    phase = 'awaiting';
+    render();
+    if (frames.length) dropDrawnTile(root);
+  }
+
+  async function act(move, computingText, from = null) {
     frozen = state.decision;
     phase = 'acting';
-    render(computingText);
+    render(computingText, move);
+    flyOwnDiscard(root, from);
     try {
       state = await post(`/api/trainer/${state.session_id}/act`, {
         step: state.step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
-      // 胡／過 is not graded (no feedback), so it skips the feedback screen.
+      // 胡／過, and a 大明槓 the model cannot settle, are not graded (no
+      // feedback), so they skip the feedback screen.
       if (feedback) {
         record('trainer', feedback, state.scheme.id);
         history.push({ decision: frozen, feedback });
         saveHistory();
       }
       if (state.decision.type === 'outcome') {
-        recordOutcome('trainer', state.session_id, state.scheme.id);
+        recordHand();
       }
-      if (feedback) {
-        phase = 'feedback';
-      } else {
-        frozen = null;
-        phase = 'awaiting';
+      if (!feedback) {
+        playTurns(frozen.public_evidence.cutoff);
+        return;
       }
+      phase = 'feedback';
     } catch (error) {
       showError(error);
       if (error.status === 409) {
@@ -178,10 +246,7 @@ export function trainerScreen(root) {
   }
 
   function advance() {
-    frozen = null;
-    feedback = null;
-    phase = 'awaiting';
-    render();
+    playTurns(frozen.public_evidence?.cutoff ?? 0);
   }
 
   function review(index) {
@@ -226,7 +291,7 @@ export function trainerScreen(root) {
       ['good', VERDICT_LABELS.good, hand.counts.good],
       ['inaccuracy', VERDICT_LABELS.inaccuracy, hand.counts.inaccuracy],
       ['mistake', VERDICT_LABELS.mistake, hand.counts.mistake],
-      ['unresolved', '≈ 無法區分', hand.unresolved],
+      ['unresolved', '≈ 不計分', hand.unresolved],
     ].forEach(([key, label, count]) => {
       const item = document.createElement('li');
       item.dataset.verdict = key;
@@ -308,11 +373,12 @@ export function trainerScreen(root) {
     timeline.setAttribute('role', 'group');
     timeline.setAttribute('aria-label', '牌譜時間軸');
     const verdicts = history.map(({ feedback: grade }) => choiceIsUnresolved(grade) ? 'unresolved' : grade.verdict);
+    const verdictText = (index) => (verdicts[index] === 'unresolved'
+      ? TIE_LABEL : VERDICT_LABELS[verdicts[index]] || verdicts[index]);
     const cells = verdicts.map((verdict, index) => {
       const cell = replayButton(String(index + 1), () => jump(index));
       cell.className = `replay-cell ${verdict}`;
-      const label = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
-      cell.setAttribute('aria-label', `第 ${index + 1} 手，${label}`);
+      cell.setAttribute('aria-label', `第 ${index + 1} 手，${verdictText(index)}`);
       return cell;
     });
     timeline.append(...cells);
@@ -369,7 +435,7 @@ export function trainerScreen(root) {
       const verdict = verdicts[frame];
       progress.textContent = `第 ${frame + 1} / ${history.length} 手`;
       pill.className = `replay-pill ${verdict}`;
-      pill.textContent = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
+      pill.textContent = verdictText(frame);
       choice.replaceChildren(...choiceLabel(decision, grade));
       recommendation.replaceChildren('模型建議：', ...recommendationLabel(decision, grade));
       prev.setAttribute('aria-disabled', String(frame === 0));
@@ -393,82 +459,24 @@ export function trainerScreen(root) {
       answers,
       seed: state.seed,
       metadata: state,
+      graded: (frozen || state.decision).type !== 'win',
     });
-    rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    // The record already holds every discard, so it waits until the last one is shown.
+    if (phase !== 'turns') {
+      rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    }
     shell.append(board, rail);
     return shell;
   }
 
-  function setupScreen() {
-    const wrap = document.createElement('section');
-    wrap.className = 'deal';
-    const title = document.createElement('h2');
-    title.textContent = '這一局誰做莊？';
-
-    // Seats in play order from you (counter-clockwise): you, 下家, 對家, 上家.
-    // When seat d deals, you sit (4 - d) % 4 after the dealer, which is the
-    // human_seat value the old select sent (0 莊家, 1 莊的下家, 2 對家, 3 上家).
-    let dealer = 0;
-    const grid = document.createElement('div');
-    grid.className = 'seat-grid';
-    grid.setAttribute('role', 'group');
-    grid.setAttribute('aria-label', '誰做莊');
-    const seats = ['你', '下家', '對家', '上家'].map((name, index) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `seat-pick seat-pick--${index}`;
-      button.dataset.seat = String(index);
-      button.setAttribute('aria-label', `${name}做莊`);
-      const wind = document.createElement('span');
-      wind.className = 'seat-pick-wind';
-      const label = document.createElement('span');
-      label.textContent = name;
-      const chip = document.createElement('span');
-      chip.className = 'seat-pick-chip';
-      chip.setAttribute('aria-hidden', 'true');
-      chip.textContent = '莊';
-      button.append(wind, label, chip);
-      button.addEventListener('click', () => { dealer = index; paintSeats(); });
-      return button;
-    });
-    function paintSeats() {
-      seats.forEach((button, index) => {
-        button.setAttribute('aria-pressed', String(index === dealer));
-        button.querySelector('.seat-pick-wind').textContent = '東南西北'[(index - dealer + 4) % 4];
-      });
-    }
-    paintSeats();
-
-    const centre = document.createElement('div');
-    centre.className = 'seat-centre';
-    const seedLabel = document.createElement('label');
-    seedLabel.htmlFor = 'tr-seed';
-    seedLabel.textContent = '這副牌的編號';
-    const seedInput = document.createElement('input');
-    seedInput.type = 'number';
-    seedInput.id = 'tr-seed';
-    seedInput.value = String(randomSeed());
-    const shuffle = document.createElement('button');
-    shuffle.type = 'button';
-    shuffle.className = 'pill-btn';
-    shuffle.textContent = '換一副';
-    shuffle.addEventListener('click', () => { seedInput.value = String(randomSeed()); });
-    centre.append(seedLabel, seedInput, shuffle);
-    grid.append(seats[2], seats[3], centre, seats[1], seats[0]);
-
-    const startButton = document.createElement('button');
-    startButton.className = 'btn primary slab';
-    startButton.textContent = '開始新局';
-    startButton.addEventListener('click', () => {
-      const typed = seedInput.value.trim();
-      start(typed === '' ? randomSeed() : Number(typed), (4 - dealer) % 4, 0);
-    });
-
-    const note = document.createElement('div');
-    note.className = 'note';
-    note.textContent = '每一手都會馬上講評。這張桌子沒有花牌。';
-
-    wrap.append(title, grid, startButton, note);
+  function failedScreen() {
+    const wrap = document.createElement('div');
+    wrap.className = 'controls';
+    const button = document.createElement('button');
+    button.className = 'btn primary';
+    button.textContent = '再試一次';
+    button.addEventListener('click', () => retry());
+    wrap.append('牌局沒有載入成功。', button);
     return wrap;
   }
 
@@ -529,13 +537,14 @@ export function trainerScreen(root) {
     return bar;
   }
 
-  // The choices of a call or kong for the coach, highest estimate first.
+  // The choices of a call or kong for the coach, highest estimate first. An
+  // offered 大明槓 the player did not take has no estimate and no row.
   function answerRows(decision) {
     return [null, ...decision.options.keys()].map((index) => ({
       index,
       ev: index === null ? feedback.pass_ev : feedback.option_evs[index],
       label: () => optionLabel(decision, index),
-    })).sort((a, b) => b.ev - a.ev);
+    })).filter(({ ev }) => ev !== null).sort((a, b) => b.ev - a.ev);
   }
 
   function outcomeScreen(decision) {
@@ -626,10 +635,10 @@ export function trainerScreen(root) {
     if (decision.type === 'discard') {
       const hint = document.createElement('div');
       hint.className = 'hand-hint';
-      hint.textContent = discardHint();
+      hint.textContent = DISCARD_HINT;
       board.append(feltEl(decision.position, {
         handOptions: {
-          onDiscard: (tile) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…']),
+          onDiscard: (tile, from) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…'], from),
         },
       }), hint);
     } else if (decision.type === 'kong') {
@@ -700,19 +709,21 @@ export function trainerScreen(root) {
   // Grading usually finishes while the player is still thinking, so the
   // coach only appears if the wait outlasts a short delay (no flash).
   function thinkingEl(text) {
-    const el = withCoach(computingEl(text));
+    const el = computingEl(text);
+    el.prepend(portraitEl('thinking'));
     el.classList.add('computing--coach');
     return el;
   }
 
-  function render(computingText) {
+  function render(computingText, move) {
+    if (left) return;
     root.replaceChildren(header());
     if (phase === 'boot') {
       root.append(computingEl('載入中…'));
       return;
     }
-    if (phase === 'setup') {
-      root.append(setupScreen());
+    if (phase === 'failed') {
+      root.append(failedScreen());
       return;
     }
     if (phase === 'acting') {
@@ -720,9 +731,10 @@ export function trainerScreen(root) {
       const board = document.createElement('section');
       board.className = 'table-board';
       const offered = decision.type === 'call' || decision.type === 'win';
-      board.append(feltEl(decision.position, {
+      const table = move?.action === 'discard' ? afterDiscard(decision.position, move.tile) : decision.position;
+      board.append(feltEl(table, {
         offeredFrom: offered ? decision.discarder : null,
-        handOptions: { drawnTile: offered ? null : decision.position.drawn_tile },
+        handOptions: { drawnTile: offered ? null : table.drawn_tile },
       }), thinkingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;
@@ -731,7 +743,6 @@ export function trainerScreen(root) {
       root.append(feedbackScreen());
       return;
     }
-    // awaiting: render the server's current decision (or the outcome)
     if (state.decision.type === 'outcome') {
       root.append(outcomeScreen(state.decision));
       const handReview = handReviewEl();

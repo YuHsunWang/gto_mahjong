@@ -9,6 +9,7 @@ from server import api
 from taimahjong import quiz, trainer
 from taimahjong.analysis import AnalysisContext
 from taimahjong.config import GameConfig
+from taimahjong.drill_bank import DrillQuestion
 from taimahjong.moments import SampleMoments
 from taimahjong.scoring import DEFAULT_SCHEME, SCHEME_3_1, SCHEME_5_2
 
@@ -106,8 +107,8 @@ def test_quiz_and_endgame_grade_use_scheme_from_analysis(endpoint, monkeypatch):
     ]
     monkeypatch.setattr(quiz, "_full_rank", lambda position, analysis: entries)
     monkeypatch.setattr(quiz, "_cached_shanten", lambda *args: 2)
-    monkeypatch.setattr(api, "_quiz_position", lambda *args: position)
-    monkeypatch.setattr(api, "_endgame_position", lambda *args: SimpleNamespace(position=position, tag="attack"))
+    question = DrillQuestion(1, 0, "", (("5-2", "attack"),))
+    monkeypatch.setattr(api, "_drill_question", lambda *args: (1, question, position))
     monkeypatch.setattr(api, "_grade_payload", lambda result: {
         "verdict": result.verdict, "scheme": result.scheme,
     })

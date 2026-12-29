@@ -77,8 +77,7 @@ def test_injected_worlds_materialize_only_pilot_budget(monkeypatch, wall_size):
 
 @pytest.mark.parametrize("sims", [1, 24, 25, 40, 400])
 def test_limited_worlds_match_original_prefix_and_strata(sims):
-    # Use a declared opponent as well as the ordinary unknown seats. Keeping
-    # sims as the design budget is essential: at 40 trials the old pilot
+    # Keeping sims as the design budget is essential: at 40 trials the old pilot
     # used 40 quantile strata, not 24, before drawing terminal seeds.
     case = benchmark_corpus()[1]
     args = (case.hand, case.visible, case.opponents, 1, None,

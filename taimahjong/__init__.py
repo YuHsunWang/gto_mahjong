@@ -1,5 +1,3 @@
-"""Taiwanese (16-tile) mahjong hand analysis."""
-
 from .danger import (
     DECLARED_TAI,
     DangerAssessment,

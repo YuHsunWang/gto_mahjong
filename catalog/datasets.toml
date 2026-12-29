@@ -42,6 +42,19 @@ update_frequency = "manual; regenerate when the self-play policies or the shante
 reproducible_from_recorded_seed = true
 
 [[datasets]]
+id = "drill_question_bank"
+layer = "curated_reference"
+path = "data/drill_bank.json"
+optional = false
+format = "json"
+owner = "scripts/build_drill_bank.py"
+regeneration_command = "PYTHONPATH=. python scripts/build_drill_bank.py --work <empty dir>"
+primary_key = "mode, then list position (the question number shown to the player)"
+schema = ["quiz[].game_seed", "quiz[].index", "quiz[].hand", "endgame[].game_seed", "endgame[].index", "endgame[].hand", "endgame[].tags"]
+update_frequency = "manual; rebuild when the evaluator, the self-play policies, data/calibration.json or data/opponent-shanten.json change. tests/test_drill_bank.py fails when a question no longer replays."
+reproducible_from_recorded_seed = true
+
+[[datasets]]
 id = "exact_reference_corpus"
 layer = "curated_reference"
 path = "taimahjong/reference_ev.py"

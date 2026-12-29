@@ -1,5 +1,3 @@
-"""Endpoint coverage for the FastAPI layer (W1 of docs/ui-plan.md)."""
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,8 +23,6 @@ def fast_budgets(monkeypatch):
     from taimahjong import quiz
 
     for cache in (
-        api._quiz_position,
-        api._endgame_position,
         quiz._rank_cached,
         quiz._display_rank_cached,
         api._calibration_context,
@@ -34,8 +30,6 @@ def fast_budgets(monkeypatch):
         cache.cache_clear()
     yield
     for cache in (
-        api._quiz_position,
-        api._endgame_position,
         quiz._rank_cached,
         quiz._display_rank_cached,
         api._calibration_context,
@@ -133,10 +127,7 @@ def test_quiz_grade_honors_the_scoring_scheme(client, monkeypatch):
     from taimahjong import quiz
     quiz._display_rank_cached.cache_clear()
 
-    # Both quiz endpoints select the drill *under the requested scheme* — the web
-    # client re-generates on a scheme switch for exactly that reason
-    # (static/js/quiz.js) — so a tile taken from the 底3台1 drill need not even
-    # exist in the 底5台2 one. Ask each scheme for its own drill.
+    # A question shows the same table under either scheme; only its grade differs.
     def graded(extra: dict) -> dict:
         position = client.post("/api/quiz/new", json={"seed": 1, **extra}).json()["position"]
         body = {"seed": position["seed"], "tile": _some_hand_tile(position), **extra}
@@ -152,9 +143,7 @@ def test_quiz_grade_honors_the_scoring_scheme(client, monkeypatch):
     assert graded({"scheme": "5-2"})["scheme"]["id"] == "5-2"
 
     # That the unit system actually moves the numbers is asserted on /api/ev/rank,
-    # whose output is a pure function of its request. Comparing two independently
-    # selected drills could not tell "the scheme was applied" apart from "the
-    # drills differ", so such a check would pass even if the scheme were ignored.
+    # whose output is a pure function of its request.
     fixed = {"hand": "123m123p123s11122233z", "turns": 3, "sims": 24, "seed": 5}
     low = client.post("/api/ev/rank", json={**fixed, "base_units": 3, "tai_units": 1}).json()
     high = client.post("/api/ev/rank", json={**fixed, "base_units": 5, "tai_units": 2}).json()
@@ -186,10 +175,7 @@ def test_api_rejects_non_preset_or_conflicting_scheme(client):
     }).status_code == 422
 
 
-def test_endgame_new_meets_the_pressure_filter(client, monkeypatch):
-    # Cheap-budget EV gaps are noisy, so pin the gap floor low: the test is the
-    # filter plumbing (wall/shanten/declared + tag), not the tuning value.
-    monkeypatch.setattr(endgame, "ENDGAME_EV_GAP_MIN", 0.1)
+def test_endgame_question_is_a_late_pressure_decision_with_its_tag(client):
     response = client.post("/api/endgame/new", json={"seed": 1})
     assert response.status_code == 200
     body = response.json()
@@ -199,7 +185,6 @@ def test_endgame_new_meets_the_pressure_filter(client, monkeypatch):
         opponent["declared"] for opponent in position["opponents"]
     )
     assert body["tag"] in {"attack", "defense"}
-    assert position["candidate_ev_gap"] >= 0.1
 
     graded = client.post("/api/endgame/grade", json={"seed": position["seed"], "tile": _some_hand_tile(position)})
     assert graded.status_code == 200
@@ -224,7 +209,7 @@ def test_trainer_session_flow_discard_scorecard_and_reload(client):
             break
         if decision["type"] == "discard":
             move = {"step": state["step"], "action": "discard", "tile": _some_hand_tile(decision["position"])}
-        else:  # kong or call: exercise the pass path
+        else:
             move = {"step": state["step"], "action": decision["type"], "option": None}
         acted = client.post(
             f"/api/trainer/{session_id}/act",
@@ -748,6 +733,44 @@ def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monke
     assert feedback["ranking_state"] == ("marginal" if kind == "call" else "uncertain")
     assert feedback["ranking_uncertain"] is True
     assert feedback["indistinguishable_indices"] == [None, 0]
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_a_taken_open_kong_stops_for_a_grade_only_when_it_is_settled(client, monkeypatch, settled):
+    from types import SimpleNamespace
+    from taimahjong import trainer
+    from taimahjong.analysis import AnalysisContext
+
+    position = next(trainer.play_trainer(1)).position
+    options = (trainer.CallOption("kong", (0,) * 4, (0,) * 3), trainer.CallOption("pon", (0,) * 3, (0,) * 2))
+    decision = trainer.TrainerCallDecision(position, 0, 1, options)
+    estimate = lambda ev: SimpleNamespace(
+        net_ev=ev, trial_values=(ev + 0.1, ev - 0.1) * 4, trial_strata=tuple(range(8)),
+    )
+    monkeypatch.setattr(trainer, "_option_rank", lambda *_args: (0.0, 1))
+    monkeypatch.setattr(trainer, "_pass_estimate", lambda *_args: estimate(1.0))
+    monkeypatch.setattr(trainer, "_refine_call_discard", lambda *_args: estimate(0.0))
+    monkeypatch.setattr(trainer, "_open_kong_estimate", lambda *_args: (-1.0 if settled else 1.0, 0.1))
+    sent = []
+
+    def game():
+        sent.append((yield decision))
+        yield trainer.TrainerDecision(position)
+
+    generator = game()
+    assert next(generator) is decision
+    session = api._TrainerSession(1, 0, 0, generator, decision, AnalysisContext())
+    api._store_session("open-kong", session)
+    body = client.post("/api/trainer/open-kong/act", json={"step": 0, "action": "call", "option": 0}).json()
+    assert sent == [0]
+    assert (body["step"], body["decision"]["type"]) == (1, "discard")
+    if not settled:
+        assert body["feedback"] is None
+        assert body["scorecard"] == {"decisions": 0, "best": 0, "loss": 0.0}
+        return
+    assert body["feedback"]["verdict"] == "mistake"
+    assert body["feedback"]["option_evs"] == [pytest.approx(-1.0), 0.0]
+    assert body["scorecard"] == {"decisions": 1, "best": 0, "loss": pytest.approx(2.0)}
 
 
 @pytest.mark.parametrize("option,took", [(0, True), (None, False)])

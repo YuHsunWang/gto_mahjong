@@ -1,5 +1,3 @@
-// Client-side grade/outcome event history per mode and payout scheme.
-
 import { currentScheme } from './scheme.js';
 
 const KEY = 'mj-stats-v3';
@@ -73,8 +71,8 @@ function isUnranked(event) {
   return Boolean(event.r && event.r !== 'clear');
 }
 
-// Accepts the full grade payload. The legacy scalar form remains valid for old
-// callers, but cannot contribute a detailed quality category beyond best.
+// The legacy scalar form remains valid for old callers, but cannot
+// contribute a detailed quality category beyond best.
 export function record(mode, gradeOrVerdict, evLossOrScheme, explicitSchemeId = currentScheme().key) {
   const fullGrade = typeof gradeOrVerdict === 'object' && gradeOrVerdict !== null;
   const grade = fullGrade ? gradeOrVerdict : {
@@ -90,11 +88,13 @@ export function record(mode, gradeOrVerdict, evLossOrScheme, explicitSchemeId = 
   save(data);
 }
 
-export function recordOutcome(mode, handId, schemeId = currentScheme().key) {
+export function recordOutcome(mode, handId, schemeId = currentScheme().key, loss = null) {
   const data = load();
   const events = bucket(data, mode, schemeId);
   if (events.some((event) => event.type === 'hand' && event.id === handId)) return;
-  events.push({ type: 'hand', t: Date.now(), id: handId });
+  const hand = { type: 'hand', t: Date.now(), id: handId };
+  if (loss !== null) hand.l = Math.round(loss * 100) / 100;
+  events.push(hand);
   if (events.length > CAP) data[mode][schemeId] = events.slice(-CAP);
   save(data);
 }
@@ -136,16 +136,20 @@ function summarize(events) {
   const qualityScore = separable
     ? Math.round((100 * (counts.best + counts.good)) / separable)
     : null;
-  const hands = events.filter((event) => event.type === 'hand').length;
+  const hands = events.filter((event) => event.type === 'hand');
+  // Hands stored before `l` existed cannot say what they lost.
+  const handLosses = hands.map((event) => event.l).filter((value) => value !== undefined);
   return {
     decisions: grades.length,
     best: counts.best + grades.filter((event) => isUnranked(event) && event.b === 1).length,
     loss,
-    hands,
+    hands: hands.length,
     unresolved,
     separable,
     qualityScore,
-    avgLossPerHand: hands ? loss / hands : null,
+    avgLossPerHand: handLosses.length
+      ? handLosses.reduce((sum, value) => sum + value, 0) / handLosses.length
+      : null,
     legacy,
     counts,
   };

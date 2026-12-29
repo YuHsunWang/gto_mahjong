@@ -122,6 +122,49 @@ Rules:
 - Every screen fits 1280, 390 and 320px wide with no sideways page scroll
   (the table itself may scroll inside its own box, as it does today).
 
+
+### Round 15 (2026-12-27): fewer choices, honest wording
+
+The owner approved this list after a review of every control on the way to the first
+decision. It replaces the parts of sections 1 to 3 below that it names.
+
+- **One way to discard.** A tap lifts a tile and a second tap on the same tile plays
+  it, in all four modes. The one-tap setting (`mj-onetap`) is gone; a saved value is
+  ignored. 攻守 used to answer on the first tap, so it now takes two more taps.
+- **開桌 deals at once.** The 開局 screen (section 2) is gone. Who deals first and a
+  numbered deal live in 設定 (`js/deal.js`). The dealer is remembered; the number is
+  used for one deal and then cleared, so the next table is random again.
+- **A failed load says so** and offers 再試一次. A lost connection keeps the hand; only
+  a hand the server no longer has is replaced by a new one.
+- **殘局 no longer names itself** 進攻題 or 防守題 before the answer. The label comes
+  with the review.
+- **The lobby cards carry no practice counts.** The table's 近期練習統計 has them.
+- **Wording states what the program does.** The evidence rail shows the tile and how
+  it was discarded; event numbers moved to the tooltip.
+
+Pictures: `docs/ui-baseline/after/lobby-round-15/`.
+
+### Round 16 (2026-12-27): younger coaches in kimono, and they move
+
+The owner found the round 13 faces and clothes too old. Both coaches are redrawn as
+women of about 20 in kimono and hakama: 黃山雀 in cream with golden-shower sprays,
+長尾山雀 in pink with plum branches. The owner chose the outfit, the face and the
+medium strength of motion from previews. No existing character was copied.
+
+- **The lobby figure is a stack of painted layers**, not a video. Hair, sleeves, sash
+  and braid each sway about their own root, the head turns slightly, she breathes and
+  blinks. `poseEl` in `js/coach.js` stacks them; `style.css` owns the motion.
+- She appears once every layer has loaded, never in pieces. With reduced motion she
+  stands still with her eyes open.
+- `scripts/export_coach.py` turns the full-size paintings into the served files, crops
+  each layer to its paint and writes `js/coach-layers.js`. The paintings themselves
+  stay outside the repository.
+- The figures share one eye level and one sash level in the lobby. The drop shadow
+  is gone, because it would be recomputed on every frame.
+- A coach's set, layers included, stays under the 900,000 bytes of round 12.
+
+Pictures: `docs/ui-baseline/after/coach-round-16/`.
+
 ## Screens
 
 ### 1. 大廳 (home, `main.js`)
@@ -347,5 +390,32 @@ stay as they were.
   Reduced-motion settings turn each of them off.
 - **Artwork.** `server/static/assets/anime/` holds original paintings made for this
   project with an image model: `veranda.webp`, `cassia.webp`, and per coach a lobby
-  pose and six expressions. No game's artwork was copied. One coach's set must stay
+  pose (layered since round 16) and six expressions. No game's artwork was copied. One coach's set must stay
   under 900,000 bytes.
+
+### Round 13 (2026-12-26): livelier coaches
+
+The owner asked for the same two women with the clarity and acting of VTuber
+illustration in general. No existing performer or character was a reference.
+Expressions now act with the whole face and a hand, so they differ at 96px, and each
+coach has one signature piece: a brass three-feather clasp, a black feather clip.
+The owner found the long-tailed tit's double-roll collar strange; it is now a fitted
+turtleneck. The lobby column crops the sides of the 1:2 pose, so above the waist
+everything stays between 14% and 86% of its width. Before and after:
+`docs/ui-baseline/after/coach-round-13/`.
+
+### Round 14 (2026-12-26): the table hall
+
+The owner chose this layout from three sketches; it replaces the card grid of round 12.
+
+- The coach stands in the middle with her line. 整場 and its 開桌 button are on her
+  left, the three short drills on her right, and 教學, 算台, 打牌分析 and 換教練 in a
+  dock below. Upright phones stack the same parts in the same order.
+- The header keeps one button, 設定. Its dialog holds the stake, the table style, the
+  one-tap discard and the note on how scores are computed. 換教練 opens the picker.
+- Both are native modal dialogs: Esc, the back gesture, a tap outside or the button
+  closes them and focus returns to the opener. Changing the stake refreshes the
+  practice counts in place, so the dialog stays open.
+- Routes, statistics and stored settings are unchanged.
+
+Pictures: `docs/ui-baseline/after/lobby-round-14/`.

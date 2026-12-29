@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # Source font: Yuji Boku (YujiBoku-Regular.ttf), SIL Open Font License 1.1.
-"""Generate the shipped Yuji Boku brush SVG outlines for tile faces.
-
-Usage:
+"""Usage:
     python3 scripts/gen_tile_faces.py
 
 The script reads ~/.local/share/fonts/YujiBoku-Regular.ttf (OFL-licensed, from
@@ -29,7 +27,6 @@ GLYPHS = "一二三四伍五六七八九萬東南西北中發春夏秋冬梅蘭�
 
 
 def js_string(value: object) -> str:
-    """Return a compact, deterministic JavaScript string literal."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 

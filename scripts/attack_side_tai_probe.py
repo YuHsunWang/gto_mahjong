@@ -47,7 +47,6 @@ SCHEMES = {"3-1": SCHEME_3_1, "5-2": SCHEME_5_2}
 
 
 def _harvest(position, scheme_name: str, scheme) -> tuple[set, list]:
-    """Run one displayed rank, recording every continuation decision state."""
     push: set[tuple[tuple[int, ...], tuple[int, ...], int]] = set()
     fold: list[tuple] = []
     real_push = ev._production_discard_policy

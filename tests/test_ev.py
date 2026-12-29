@@ -1,5 +1,3 @@
-"""Known-answer tests for M5b tai-unit EV approximations."""
-
 from dataclasses import replace
 from math import comb
 from random import Random
@@ -232,7 +230,6 @@ def test_calibrated_rank_is_exact_with_and_without_settlement_cache(monkeypatch)
     cached = rank()
     assert cache.cache_info().hits > 0
     monkeypatch.setattr(rollout, "_cached_ron_settlement", cache.__wrapped__)
-    # Pin whole entries, including each trial's payment and ranking order.
     # A rounding tolerance would hide a key that loses settlement state.
     assert cached == rank()
 
@@ -928,7 +925,9 @@ def test_crn_reuses_the_same_wall_order_for_every_candidate(monkeypatch):
         players, wall, acting_seat, next_seat, discard, discard_policy, rng,
         **kwargs,
     ):
-        choices.setdefault(discard, []).append(
+        # The fold continuation of a discard runs in the same batch as its push.
+        folding = kwargs["acting_discard_policy"] is not None
+        choices.setdefault((discard, folding), []).append(
             None if not wall else rng.randrange(len(wall))
         )
         return rollout.TerminalMixture(((
@@ -954,8 +953,9 @@ def test_crn_reuses_the_same_wall_order_for_every_candidate(monkeypatch):
         next_seat=state.next_seat,
     )
 
-    schedules = [schedule[:12] for schedule in choices.values()]
-    assert schedules
+    schedules = list(choices.values())
+    assert len(schedules) > 2 and all(len(schedule) == 12 for schedule in schedules)
+    assert sum(folding for _, folding in choices) == 1
     assert all(schedule == schedules[0] for schedule in schedules[1:])
 
 

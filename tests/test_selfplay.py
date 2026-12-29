@@ -187,8 +187,7 @@ def test_streak_raises_dealer_leg_by_two_per_repeat():
 
 def test_cautious_avoids_feeding_the_dealer(monkeypatch):
     # Two fold candidates with a deliberate split: 1m is dangerous to the dealer
-    # (seat 0) and safe to the peer; 9m is the reverse. Raw max-danger would feed
-    # the dealer (1m's 8 > 9m's 9? no — the dealer weight tips it). With the
+    # (seat 0) and safe to the peer; 9m is the reverse. With the
     # dealer weight ON, cautious must pick the dealer-safe 9m; with the bonus
     # patched to 0 (seat-blind baseline) it reverts to the raw-danger 1m.
     one_m, nine_m = 0, 8
@@ -199,11 +198,10 @@ def test_cautious_avoids_feeding_the_dealer(monkeypatch):
 
     players = [Player("attack") for _ in range(4)]
     players[1].policy = "cautious"
-    # A shanten>=2 scattered hand containing both 1m and 9m as legal discards.
     players[1].hand = list(parse_tiles("1159m159p159s1234567z"))
-    players[0].declared_at = 0  # dealer is a declared threat
+    players[0].declared_at = 0
     players[0].river = [selfplay.RiverEntry(0)]
-    players[2].declared_at = 0  # a second, non-dealer declared threat
+    players[2].declared_at = 0
     players[2].river = [selfplay.RiverEntry(0)]
 
     with_weight, folded = _choose_discard(1, None, players)
@@ -514,8 +512,6 @@ def test_committed_calibration_has_signal_and_monotonic_tenpai():
     )
 
 
-# --- M5: kong engine ---
-
 def test_kong_policy_none_reproduces_baseline():
     # The entire kong branch must be inert by default: a "none" game equals the
     # pre-kong engine tile-for-tile, so enabling kongs never silently perturbs
@@ -612,8 +608,6 @@ def test_kong_counts_as_one_declared_set_for_shanten():
     assert shanten(tuple(player.hand), _declared(player)) == -1
 
 
-# --- M7: experiment invariants ---
-
 def test_per_seat_kong_policy_restricts_kongs_to_enabled_seats():
     # The experiment attributes a kong lift to one seat, so a per-seat policy
     # must let ONLY that seat kong; a leak would contaminate the EV measurement.
@@ -681,7 +675,7 @@ def test_metadata_free_legacy_table_still_loads_and_merges(tmp_path):
 def test_settlement_scores_exhausted_live_wall(outcome):
     players = [Player('attack') for _ in range(4)]
     hand = parse_tiles('111m456789p234s55789s')
-    tile = 19  # 2s
+    tile = 19
     discarder = 2 if outcome == 'ron' else None
     ordinary, plain = _settlement(outcome, 1, discarder, players, hand, tile, wall_remaining=1)
     last, bonus = _settlement(outcome, 1, discarder, players, hand, tile, wall_remaining=0)
@@ -748,7 +742,7 @@ def test_kong_after_last_live_draw_ends_the_hand_as_draw(monkeypatch):
 
 def test_no_discard_calls_with_four_or_fewer_live_tiles(monkeypatch):
     # House rule (owner, 2026-11-27): with <= 4 live tiles left nobody may
-    # chi/pon/大明槓 a discard. Spy on the call helpers and read the loop's wall.
+    # chi/pon/大明槓 a discard.
     import sys
     seen = []
 
@@ -761,7 +755,7 @@ def test_no_discard_calls_with_four_or_fewer_live_tiles(monkeypatch):
     monkeypatch.setattr(selfplay, "_best_call", spy(selfplay._best_call))
     monkeypatch.setattr(selfplay, "_big_kong_caller", spy(selfplay._big_kong_caller))
     outcomes = [play_game(seed, kong_policy="all").outcome for seed in range(1, 41)]
-    assert "draw" in outcomes  # some games really reached the end of the wall
+    assert "draw" in outcomes
     assert seen and min(seen) > 4
 
 

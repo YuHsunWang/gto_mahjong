@@ -1,8 +1,4 @@
-"""FastAPI JSON layer over the taimahjong engine (W1 of docs/ui-plan.md).
-
-Wraps the existing quiz / endgame / trainer / EV / scoring entry points as
-JSON endpoints and (from W2 on) serves the static SPA.  EV grading stays
-synchronous — the client renders the frozen position with a "計算 EV 中"
+"""EV grading stays synchronous — the client renders the frozen position with a "計算 EV 中"
 state while the request runs, the same 3-state flow the Streamlit app uses.
 
 Run locally with::
@@ -36,7 +32,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from taimahjong import rollout_parallel
+from taimahjong import drill_bank, rollout_parallel
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
 from taimahjong.attack_defense import grade as grade_attack_defense
 from taimahjong.calibration import Calibration
@@ -52,7 +48,7 @@ from taimahjong.danger import (
     parse_river,
     tenpai_score,
 )
-from taimahjong.endgame import EndgamePosition, generate_endgame_position
+from taimahjong.drill_bank import DrillQuestion
 from taimahjong.ev import (
     EVRankEntry,
     TileAccounting,
@@ -71,7 +67,6 @@ from taimahjong.quiz import (
     QuizGrade,
     QuizPosition,
     explain,
-    generate_position,
     grade,
     prepare_grade,
     scaled_threshold,
@@ -90,9 +85,9 @@ from taimahjong.trainer import (
     TrainerWinDecision,
     evaluate_call,
     evaluate_kong,
+    evaluate_open_kong,
     play_trainer,
 )
-
 
 
 @asynccontextmanager
@@ -112,10 +107,6 @@ app = FastAPI(title="台灣麻將教室 API", lifespan=_lifespan)
 _RANDOM = SystemRandom()
 _MAX_SESSIONS = 64
 _MAX_ROLLOUT_WORKERS = 8
-
-
-# ---------------------------------------------------------------------------
-# Input parsing (compact tile notation, shared with the CLI / Streamlit app)
 
 
 def _tile_from_compact(text: str) -> int:
@@ -175,10 +166,6 @@ def _calibration_context():
 def _calibration() -> Calibration | None:
     """Compatibility accessor for tests and callers that only need the table."""
     return _calibration_context().calibration
-
-
-# ---------------------------------------------------------------------------
-# Serialization
 
 
 def _river_payload(river) -> list[dict[str, Any]]:
@@ -264,7 +251,6 @@ def _position_payload(position: QuizPosition) -> dict[str, Any]:
         "draws_remaining": position.draws_remaining,
         "is_dealer": position.is_dealer,
         "dealer_streak": position.dealer_streak,
-        "candidate_ev_gap": position.candidate_ev_gap,
     }
 
 
@@ -316,9 +302,7 @@ def _top_gap_payload(
 
 
 def _mistake_label_payload(label: MistakeLabel | None) -> dict[str, Any] | None:
-    """The optional Jev concept label, or ``None`` when it was not asked for.
-
-    ``None`` is the offline default: without ``TYPESAFE_API_KEY`` the client
+    """``None`` is the offline default: without ``TYPESAFE_API_KEY`` the client
     renders the same feedback it rendered before labels existed.
     """
     if label is None or label.label == "no_concept_error":
@@ -370,7 +354,6 @@ def _grade_payload(result: QuizGrade) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
 # Quiz + endgame drills (stateless: the seed reproduces the position)
 
 
@@ -426,69 +409,75 @@ class GradeRequest(SchemeRequest):
     tile: int
 
 
-@lru_cache(maxsize=128)
-def _quiz_position(seed: int, analysis: AnalysisContext) -> QuizPosition:
-    return generate_position(seed, analysis)
-
-
-@lru_cache(maxsize=128)
-def _endgame_position(seed: int, analysis: AnalysisContext) -> EndgamePosition:
-    return generate_endgame_position(seed, analysis)
-
-
 def _new_seed(requested: int | None) -> int:
     return _RANDOM.randrange(1, 1_000_000) if requested is None else requested
 
 
 def _engine(call, *args):
-    """Run an engine entry point, mapping its input errors to HTTP 422."""
     try:
         return call(*args)
     except (ValueError, RuntimeError) as error:
         raise HTTPException(status_code=422, detail=str(error))
 
 
+def _drill_question(mode: str, requested: int | None) -> tuple[int, DrillQuestion, QuizPosition]:
+    number = drill_bank.question_number(mode, _new_seed(requested))
+    return number, *drill_bank.question(mode, number)
+
+
+# The ranking of the drill question on screen, started while the player thinks.
+_DRILL_RANKING: tuple[Any, Future] | None = None
+
+
+def _drill_new(mode: str, request: SeedRequest) -> dict[str, Any]:
+    global _DRILL_RANKING
+    analysis = _analysis_context(request)
+    number, question, position = _engine(_drill_question, mode, request.seed)
+    if _PRECOMPUTER is not None:
+        _DRILL_RANKING = (
+            (position, analysis),
+            _PRECOMPUTER.submit(prepare_grade, position, analysis.game.scheme, analysis),
+        )
+    return {
+        # The question's number in the bank is what a client sends back.
+        "position": {**_position_payload(position), "seed": number},
+        "tag": question.tag(analysis.game.scheme_id),
+        **_analysis_payload(analysis),
+    }
+
+
+def _drill_grade(mode: str, request: GradeRequest) -> dict[str, Any]:
+    analysis = _analysis_context(request)
+    _, question, position = _engine(_drill_question, mode, request.seed)
+    started = _DRILL_RANKING
+    if started is not None and started[0] == (position, analysis):
+        _wait_for(started[1])
+    result = _engine(grade, position, request.tile, analysis.game.scheme, analysis)
+    return {
+        "grade": _grade_payload(result),
+        "tag": question.tag(analysis.game.scheme_id),
+        **_analysis_payload(analysis),
+    }
+
+
 @app.post("/api/quiz/new")
 def quiz_new(request: SeedRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    position = _engine(_quiz_position, _new_seed(request.seed), analysis)
-    return {"position": _position_payload(position), **_analysis_payload(analysis)}
+    return _drill_new("quiz", request)
 
 
 @app.post("/api/quiz/grade")
 def quiz_grade(request: GradeRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    position = _engine(_quiz_position, request.seed, analysis)
-    result = _engine(grade, position, request.tile, analysis.game.scheme, analysis)
-    return {"grade": _grade_payload(result), **_analysis_payload(analysis)}
+    return _drill_grade("quiz", request)
 
 
 @app.post("/api/endgame/new")
 def endgame_new(request: SeedRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    drill = _engine(_endgame_position, _new_seed(request.seed), analysis)
-    return {
-        "position": _position_payload(drill.position),
-        "tag": drill.tag,
-        "defense_policy": (
-            None
-            if drill.defense_policy is None
-            else _entry_payload(drill.defense_policy)
-        ),
-        **_analysis_payload(analysis),
-    }
+    return _drill_new("endgame", request)
 
 
 @app.post("/api/endgame/grade")
 def endgame_grade(request: GradeRequest) -> dict[str, Any]:
-    analysis = _analysis_context(request)
-    drill = _engine(_endgame_position, request.seed, analysis)
-    result = _engine(grade, drill.position, request.tile, analysis.game.scheme, analysis)
-    return {
-        "grade": _grade_payload(result),
-        "tag": drill.tag,
-        **_analysis_payload(analysis),
-    }
+    return _drill_grade("endgame", request)
 
 
 class AttackDefenseNewRequest(ApiRequest):
@@ -562,7 +551,6 @@ def attack_defense_grade(request: AttackDefenseGradeRequest) -> dict[str, Any]:
     return {"grade": result}
 
 
-# ---------------------------------------------------------------------------
 # Trainer sessions (in-memory, single-user local tool per docs/ui-plan.md)
 
 
@@ -583,9 +571,7 @@ class _TrainerSession:
 
 
 class _Precomputer:
-    """One daemon worker that computes a decision's grading inputs early.
-
-    Grading is slow (seconds of Monte Carlo), but its costly part does not
+    """Grading is slow (seconds of Monte Carlo), but its costly part does not
     depend on the player's choice, so it can run while the player thinks.
     Only the newest job matters in this single-user tool: submitting a job
     cancels the previous one if it has not started yet. A running job cannot
@@ -653,8 +639,10 @@ def _await_precompute(session: _TrainerSession):
     cancelled or failed, the inline call recomputes and reports any error.
     """
     future, session.precompute = session.precompute, None
-    if future is None:
-        return None
+    return None if future is None else _wait_for(future)
+
+
+def _wait_for(future: Future):
     try:
         return future.result()
     except (CancelledError, Exception):
@@ -900,20 +888,20 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             if request.action != "win" or request.option not in (0, None):
                 raise HTTPException(status_code=422, detail="current decision expects action=win with option 0 (胡) or null (過)")
             # 胡／過 is not graded: it adds no feedback and no scorecard entry.
-            session.current = _engine(_advance_session, session, request.option == 0)
-            session.feedback = None
-            session.step += 1
-            _start_precompute(session)
-            return _session_payload(session_id, session)
+            feedback = None
+            next_item = _engine(_advance_session, session, request.option == 0)
         elif isinstance(item, TrainerCallDecision):
             if request.action != "call":
                 raise HTTPException(status_code=422, detail="current decision expects action=call")
             choice = _validate_option(item.options, request.option)
             evaluation = _await_precompute(session)
-            if not isinstance(evaluation, CallEvaluation):
+            if choice is not None and item.options[choice].kind == "kong":
+                evaluation = evaluate_open_kong(item, choice, scheme=scheme, analysis=analysis)
+            elif not isinstance(evaluation, CallEvaluation):
                 evaluation = evaluate_call(item, scheme=scheme, analysis=analysis)
-            result = evaluation.verdict_for(choice)
-            feedback = {
+            # A 大明槓 the simulation cannot settle is not graded, like 胡／過.
+            result = None if evaluation is None else evaluation.verdict_for(choice)
+            feedback = None if result is None else {
                 "kind": "call",
                 "choice": choice,
                 "verdict": result.verdict,
@@ -936,14 +924,11 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
 
         session.current = next_item
         _start_precompute(session)
-        _record(session, feedback)
+        if feedback is not None:
+            _record(session, feedback)
         session.feedback = feedback
         session.step += 1
         return _session_payload(session_id, session)
-
-
-# ---------------------------------------------------------------------------
-# Stateless analysis: EV ranking and hand scoring
 
 
 class EvOpponentRequest(ApiRequest):
@@ -951,10 +936,10 @@ class EvOpponentRequest(ApiRequest):
     melds: str = ""
     declared_at: int | None = None
     discard_count: int | None = Field(default=None, ge=0)
-    # Whether the modeled opponent is the dealer. Settlement always treats one
-    # seat as the dealer, so leaving this unset does not remove the premium —
-    # it lands on whichever seat the sampler filled first, and the defensive
-    # loss estimate then prices that same opponent as a non-dealer.
+    # Settlement always treats one seat as the dealer, so leaving this unset
+    # does not remove the premium — it lands on whichever seat the sampler
+    # filled first, and the defensive loss estimate then prices that same
+    # opponent as a non-dealer.
     is_dealer: bool = False
     dealer_streak: int = Field(default=0, ge=0, le=32)
 
@@ -1146,7 +1131,6 @@ def score_endpoint(request: ScoreRequest) -> dict[str, Any]:
     return _engine(run)
 
 
-# ---------------------------------------------------------------------------
 # Tile acceptance (進張) for the teaching section — pure efficiency, no EV/Monte
 # Carlo, so it is fast and deterministic.
 

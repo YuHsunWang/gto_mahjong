@@ -1,7 +1,6 @@
-// 單手 (quiz) and 殘局 (endgame): one seeded position and one graded discard.
-
 import { post, showError, randomSeed } from './api.js';
-import { feltEl, computingEl, discardHint } from './table.js';
+import { afterDiscard, flyOwnDiscard } from './motion.js';
+import { feltEl, computingEl, DISCARD_HINT } from './table.js';
 import { tileMark } from './tiles.js';
 import { reviewRailEl, tileScores } from './feedback.js';
 import { record, summary } from './stats.js';
@@ -9,16 +8,30 @@ import { schemeParams } from './scheme.js';
 
 const TAG_LABELS = { attack: '進攻題', defense: '防守題' };
 
+// Questions are numbered; leaving and coming back goes on from the last one
+// answered, so none repeats before the whole set has been seen.
+const nextKey = (mode) => `mj-next-question-${mode}`;
+
+function nextQuestion(mode) {
+  try { return Number(localStorage.getItem(nextKey(mode))) || randomSeed(); } catch { return randomSeed(); }
+}
+
+function rememberAnswered(mode, number) {
+  try { localStorage.setItem(nextKey(mode), String(number + 1)); } catch { /* starts at random next time */ }
+}
+
 export function drillScreen(root, { apiBase, mode, title }) {
   const scheme = schemeParams(); // chosen in the lobby, fixed until you leave
   let seed = null;
   let position = null;
   let tag = null;
-  let phase = 'idle'; // idle | generating | awaiting | grading | feedback
+  let phase = 'idle';
   let gradeResult = null;
   let chosenTile = null;
   let metadata = null;
   let requestId = 0;
+  // A reply that lands after leaving must not draw over the next screen.
+  window.addEventListener('hashchange', () => { requestId += 1; }, { once: true });
 
   function header() {
     const bar = document.createElement('div');
@@ -29,7 +42,8 @@ export function drillScreen(root, { apiBase, mode, title }) {
     back.textContent = '‹ 大廳';
     const heading = document.createElement('h1');
     heading.textContent = title;
-    if (tag) {
+    // The tag is the model's reading, so it waits for the answer.
+    if (tag && phase === 'feedback') {
       const chip = document.createElement('span');
       chip.className = `tag-chip ${tag}`;
       chip.textContent = TAG_LABELS[tag];
@@ -64,17 +78,19 @@ export function drillScreen(root, { apiBase, mode, title }) {
     render();
   }
 
-  async function gradeTile(tile) {
+  async function gradeTile(tile, from) {
     const ownRequestId = ++requestId;
     phase = 'grading';
     chosenTile = tile;
     render();
+    flyOwnDiscard(root, from);
     try {
       const body = await post(`${apiBase}/grade`, { seed, tile, ...scheme });
       if (ownRequestId !== requestId) return;
       gradeResult = body.grade;
       metadata = body;
       record(mode, gradeResult, body.scheme.id);
+      rememberAnswered(mode, seed);
       phase = 'feedback';
     } catch (error) {
       if (ownRequestId !== requestId) return;
@@ -90,7 +106,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     const next = document.createElement('button');
     next.className = phase === 'feedback' ? 'btn primary' : 'btn';
     next.textContent = phase === 'feedback' ? '下一題 ▶' : '換一題';
-    next.addEventListener('click', () => generate(seed === null ? randomSeed() : seed + 1));
+    next.addEventListener('click', () => generate(seed === null ? nextQuestion(mode) : seed + 1));
     row.append(next);
     if (phase === 'feedback') {
       const retry = document.createElement('button');
@@ -119,9 +135,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
       chosenTile,
       seed,
       metadata,
-      primaryLabel: 'Questions',
-      primaryValue: session.decisions,
-      showHandLoss: false,
+      playsHands: false,
     }));
     return shell;
   }
@@ -129,8 +143,12 @@ export function drillScreen(root, { apiBase, mode, title }) {
   function render() {
     root.replaceChildren(header());
 
-    if (phase === 'generating' || phase === 'idle') {
+    if (phase === 'generating') {
       root.append(computingEl('出題中…'));
+      return;
+    }
+    if (phase === 'idle') {
+      root.append(hint('這題沒有出成功。'), controls());
       return;
     }
 
@@ -142,7 +160,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
         handOptions: { onDiscard: gradeTile },
       }));
       board.append(
-        hint(discardHint()),
+        hint(DISCARD_HINT),
         controls(),
       );
       root.append(workspace(board));
@@ -150,9 +168,7 @@ export function drillScreen(root, { apiBase, mode, title }) {
     }
 
     if (phase === 'grading') {
-      board.append(feltEl(position, {
-        handOptions: { marks: { cut: chosenTile } },
-      }));
+      board.append(feltEl(afterDiscard(position, chosenTile)));
       board.append(computingEl(['你打 ', tileMark(chosenTile), '，評分中…']));
       root.append(workspace(board));
       return;
@@ -179,5 +195,5 @@ export function drillScreen(root, { apiBase, mode, title }) {
     }
   }
 
-  generate(randomSeed());
+  generate(nextQuestion(mode));
 }
