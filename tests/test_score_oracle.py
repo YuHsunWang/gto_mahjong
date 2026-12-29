@@ -28,6 +28,7 @@ from taimahjong.trainer import (
     TrainerWinDecision,
     play_trainer,
 )
+from taimahjong.ukeire import discard_analysis
 
 SCHEMES = (SCHEME_3_1, SCHEME_5_2)
 RUNS = [suit * 9 + rank for suit in range(3) for rank in range(7)]
@@ -278,7 +279,7 @@ class KnownWorld:
         players[self.actor] = Player("attack", list(hand), melds=list(own.melds) if own else [], kongs=list(own.kongs) if own else [])
         wall = tuple(self.wall[:template.wall_remaining])
         world = ev._TrialWorld(tuple(players), wall, terminal_seed=self.seed, wall_remaining=len(wall))
-        return [world], self.actor, (self.actor + 1) % 4, self.streak, (None,) * 4
+        return [world] * sims, self.actor, (self.actor + 1) % 4, self.streak, (None,) * 4
 
     def play(self, seats, wall, first, discard, last=False):
         """The oracle's result when the wall is drawn in the order the engine's seed gives."""
@@ -296,7 +297,10 @@ class KnownWorld:
         return max(self.play(seats, wall, (self.actor + 1) % 4, tile, last) for tile in range(34) if hand[tile])
 
     def after_kong(self, hand, melds, kongs, public, bloom):
-        """Mean over every unseen replacement tile. The kong also uses up one live tile."""
+        """Mean over every unseen replacement tile. The kong also uses up one live tile.
+
+        After a 大明槓 (no bloom) the trainer plays the discard that leaves the
+        lowest shanten and most improving copies; after its own kongs, the best."""
         if not self.wall:
             return 0.0
         wall, total = self.wall[:-1], 0.0
@@ -309,8 +313,11 @@ class KnownWorld:
                 if oracle.wins(drawn, seats[self.actor].need):
                     value = oracle.payoff(seats, self.actor, drawn, tile, "tsumo", None, self.streak, *self.unit,
                                           bloom and not wall, bloom=bloom)[self.actor]
-                else:
+                elif bloom:
                     value = self.best_discard(seats, wall)
+                else:
+                    pick = discard_analysis(drawn, len(melds) + len(kongs), public)[0].discard
+                    value = self.play(seats, wall, (self.actor + 1) % 4, pick)
                 total += unseen[tile] * value
         return total / sum(unseen)
 

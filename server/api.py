@@ -90,6 +90,7 @@ from taimahjong.trainer import (
     TrainerWinDecision,
     evaluate_call,
     evaluate_kong,
+    evaluate_open_kong,
     play_trainer,
 )
 
@@ -900,20 +901,20 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             if request.action != "win" or request.option not in (0, None):
                 raise HTTPException(status_code=422, detail="current decision expects action=win with option 0 (胡) or null (過)")
             # 胡／過 is not graded: it adds no feedback and no scorecard entry.
-            session.current = _engine(_advance_session, session, request.option == 0)
-            session.feedback = None
-            session.step += 1
-            _start_precompute(session)
-            return _session_payload(session_id, session)
+            feedback = None
+            next_item = _engine(_advance_session, session, request.option == 0)
         elif isinstance(item, TrainerCallDecision):
             if request.action != "call":
                 raise HTTPException(status_code=422, detail="current decision expects action=call")
             choice = _validate_option(item.options, request.option)
             evaluation = _await_precompute(session)
-            if not isinstance(evaluation, CallEvaluation):
+            if choice is not None and item.options[choice].kind == "kong":
+                evaluation = evaluate_open_kong(item, choice, scheme=scheme, analysis=analysis)
+            elif not isinstance(evaluation, CallEvaluation):
                 evaluation = evaluate_call(item, scheme=scheme, analysis=analysis)
-            result = evaluation.verdict_for(choice)
-            feedback = {
+            # A 大明槓 the simulation cannot settle is not graded, like 胡／過.
+            result = None if evaluation is None else evaluation.verdict_for(choice)
+            feedback = None if result is None else {
                 "kind": "call",
                 "choice": choice,
                 "verdict": result.verdict,
@@ -936,7 +937,8 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
 
         session.current = next_item
         _start_precompute(session)
-        _record(session, feedback)
+        if feedback is not None:
+            _record(session, feedback)
         session.feedback = feedback
         session.step += 1
         return _session_payload(session_id, session)

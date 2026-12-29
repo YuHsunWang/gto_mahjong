@@ -17,20 +17,24 @@ Trainer scope (deliberate, documented):
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import partial
+from math import hypot
 from random import Random
 from typing import Literal
 
 from . import quiz  # budget/adaptive constants read live (quiz.*) so tests can monkeypatch them
+from . import rollout_parallel
 from .analysis import AnalysisContext, DEFAULT_ANALYSIS_CONTEXT
 from .calibration import Calibration
 from .config import DEFAULT_RULES, RulesConfig, resolve_ron_claims
 from .danger import DeclaredKong, DeclaredMeld, KongLike, MeldLike, kong_tiles, meld_tiles
 from .ev import EVRankEntry, FLOWERLESS_DEAD_WALL_TILES, WinValueContext, paired_delta_moments, declaration_ev, evaluate_discard, evaluate_pass, ev_rank, remaining_draws, robbed_kong_risk
-from .moments import SampleMoments
+from .moments import ClusteredSampleMoments, SampleMoments
 from .trainer_evidence import TrainerPublicCapture, TrainerPublicEvidence
 from .opponent_shanten import OpponentShanten
 from .quiz import EV_TOP_K, QuizPosition, _evaluation_seed, _position_from
 from .scoring import DEFAULT_SCHEME, ScoreResult, ScoringScheme, WinContext
+from .ukeire import discard_analysis
 from .selfplay import (
     DEALER_SEAT,
     DISCARD_CALL_CUTOFF_LIVE_TILES,
@@ -52,6 +56,11 @@ from .selfplay import (
     _settle_ron_winners,
     _settlement,
 )
+
+# Budgets for grading a 大明槓 the player took (:func:`evaluate_open_kong`).
+OPEN_KONG_SIMS = 2000  # over all replacement tiles together
+OPEN_KONG_OTHER_SIMS = 2000  # for each other answer
+OPEN_KONG_Z = 2.576  # two-sided 99%
 
 
 @dataclass(frozen=True)
@@ -138,11 +147,12 @@ class CallEvaluation:
 
     ``pass_ev`` and ``option_evs`` use REFINE_SIMS, as does the best action.
     The cheap stage selects only each option's post-call discard. Grading can
-    escalate the best/chosen pair near a verdict boundary.
+    escalate the best/chosen pair near a verdict boundary. A 大明槓 is not
+    simulated here (None): only taking one asks for :func:`evaluate_open_kong`.
     """
 
     pass_ev: float
-    option_evs: tuple[float, ...]  # REFINE_SIMS estimates, aligned with options
+    option_evs: tuple[float | None, ...]  # REFINE_SIMS estimates, aligned with options
     best_index: int | None  # index into options, or None if passing ranks best
     best_ev: float  # best action re-estimated at ``best_ev_sims``
     best_ev_sims: int  # budget that produced ``best_ev``
@@ -223,6 +233,27 @@ class CallEvaluation:
         gate_shanten = max(self._action_shanten(self.best_index), self._action_shanten(choice))
         outcome, best_ev = quiz.resolve_adaptive(estimate, gate_shanten, self.scheme)
         return CallVerdict(outcome.verdict, outcome.ev_delta, outcome.refined_sims, outcome.marginal, best_ev)
+
+
+@dataclass(frozen=True)
+class OpenKongEvaluation(CallEvaluation):
+    """A 大明槓 the player took, once the simulation tells it from the best other
+    answer. ``option_evs`` now holds its value; the other answers use
+    OPEN_KONG_OTHER_SIMS."""
+
+    ranking_state = "clear"  # the comparison being graded, by construction
+    indistinguishable_indices = ()
+
+    def verdict_for(self, choice: int) -> CallVerdict:
+        if choice == self.best_index:
+            tie = quiz.Verdict.exact_tie(self.best_ev_sims)
+            return CallVerdict(tie.verdict, tie.ev_delta, tie.refined_sims, tie.marginal, self.best_ev)
+        loss = self.best_ev - self.option_evs[choice]
+        return CallVerdict(
+            quiz.verdict_for_delta(loss, self.scheme), loss, self.best_ev_sims,
+            quiz.threshold_gap(loss, self.scheme) < quiz.scaled_threshold(quiz.MARGINAL_BAND, self.scheme),
+            self.best_ev,
+        )
 
 
 @dataclass(frozen=True)
@@ -651,9 +682,9 @@ def _refine_option(
     cheap-best post-call discard — the single deciding candidate, exactly as the
     discard grader refines one tile rather than re-ranking the whole set."""
     if option.kind == "kong":
-        return _open_kong_call_ev(
+        return _open_kong_estimate(
             decision, option, base_seed, sims, scheme, calibration, opponent_shanten,
-        )
+        )[0]
     if discard is None:
         return 0.0
     return _refine_call_discard(
@@ -710,7 +741,7 @@ def _best_discard_ev(
     return max(playable, default=0.0)
 
 
-def _open_kong_call_ev(
+def _open_kong_estimate(
     decision: TrainerCallDecision,
     option: CallOption,
     base_seed: int,
@@ -718,8 +749,17 @@ def _open_kong_call_ev(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
-) -> float:
-    """Replacement-draw expectation for one legal 大明槓 call."""
+) -> tuple[float, float]:
+    """The mean payment of one legal 大明槓, and its standard error.
+
+    A 大明槓 is a pon plus a drawn tile, so the trials are dealt out over the
+    replacement tiles by their unseen copies instead of ranking every discard
+    after each of them. The discard is the one that leaves the lowest shanten,
+    then the most improving copies. Choosing it by simulation costs most of the
+    time, and a short simulation chose worse: over 36 offers it put the kong
+    0.20 too low on average, this rule 0.05 too high, which is within the noise
+    (docs/kong-methods.md on the branch proto/kong-methods).
+    """
     position = decision.position
     tile = option.meld[0]
     hand = list(position.hand)
@@ -727,12 +767,86 @@ def _open_kong_call_ev(
     public = list(position.public_counts)
     public[tile] += 3  # the discarded fourth copy is already public
     kongs = position.own_kongs + ((tile, False),)
-    concealed = tuple(hand)
-    public_counts = tuple(public)
-    return _replacement_draw_ev(
-        position, concealed, position.own_melds, kongs, public_counts, base_seed,
-        sims, scheme, calibration, opponent_shanten, kong_bloom=False,
+    declared = len(position.own_melds) + len(kongs)
+    views = [opponent.view() for opponent in position.opponents]
+    draws = list(_replacements(
+        position, tuple(hand), position.own_melds, kongs, tuple(public), scheme, kong_bloom=False,
+    ))
+    total = sum(copies for copies, *_ in draws)
+    if not total:
+        return 0.0, 0.0
+
+    def play_on(index: int) -> SampleMoments:
+        copies, settled, after, drawn = draws[index]
+        if settled is not None:
+            return SampleMoments.from_values((settled,) * 2)
+        return SampleMoments.from_values(evaluate_discard(
+            drawn, discard_analysis(drawn, declared, public)[0].discard, views, tuple(public),
+            declared, after.draws_remaining, max(2, round(sims * copies / total)),
+            base_seed + 1 + index,  # its own worlds, so the tiles' errors are independent
+            replace(_score_template(after, position.own_melds, kongs), opening_live_draw=False),
+            calibration=calibration, opponent_shanten=opponent_shanten, scheme=scheme,
+        ).trial_values)
+
+    # Whole tiles go to the workers: one tile's trials are a small batch.
+    played = rollout_parallel.run_calls(
+        [partial(play_on, index) for index in range(len(draws))], min_parallel=2,
     )
+    weights = [copies / total for copies, *_ in draws]
+    return (
+        sum(weight * moments.mean for weight, moments in zip(weights, played)),
+        hypot(*(weight * moments.standard_error for weight, moments in zip(weights, played))),
+    )
+
+
+def _replacements(
+    position: QuizPosition,
+    hand: tuple[int, ...],
+    melds: tuple[MeldLike, ...],
+    kongs: tuple[KongLike, ...],
+    public_counts: tuple[int, ...],
+    scheme: ScoringScheme,
+    *,
+    kong_bloom: bool,
+):
+    """Yield every replacement tile of a kong that stands: its unseen copies, its
+    payment if it completes the hand (else None), the position the hand goes on
+    from, and the hand holding it.
+
+    A replacement that completes the hand settles at once, as in
+    :func:`play_trainer`; every other one goes on to its best discard, played
+    into a live wall that the kong's backfill has shortened (一槓一). A kong
+    with no live tile left to backfill ends the hand as a draw: no tile.
+    """
+    if position.wall_remaining < KONG_DEAD_WALL_BACKFILL_TILES:
+        return
+    wall_remaining = position.wall_remaining - KONG_DEAD_WALL_BACKFILL_TILES
+    after = replace(
+        position, wall_remaining=wall_remaining,
+        draws_remaining=min(
+            position.draws_remaining, remaining_draws(hand, wall_remaining=wall_remaining),
+        ),
+    )
+    winners = [Player("attack") for _ in range(4)]
+    winners[position.seat].melds = list(melds)
+    winners[position.seat].kongs = list(kongs)
+    for tile in range(34):
+        copies = max(0, 4 - hand[tile] - public_counts[tile])
+        if not copies:
+            continue
+        drawn = list(hand)
+        drawn[tile] += 1
+        post = tuple(drawn)
+        settled = None
+        if _cached_shanten(post, len(melds) + len(kongs)) == -1:
+            deltas, _ = _settlement(
+                "tsumo", position.seat, None, winners, post, tile,
+                position.dealer_streak, scheme, kong_bloom=kong_bloom,
+                # As in play_trainer, only an own-draw kong can be 海底 as well.
+                wall_remaining=wall_remaining if kong_bloom else None,
+            )
+            settled = deltas[position.seat]
+        yield copies, settled, after, post
 
 
 def _replacement_draw_ev(
@@ -749,50 +863,17 @@ def _replacement_draw_ev(
     *,
     kong_bloom: bool,
 ) -> float:
-    """Mean payment over the replacement tile of a kong that stands.
-
-    A replacement that completes the hand settles at once, as in
-    :func:`play_trainer`; every other one goes on to its best discard, played
-    into a live wall that the kong's backfill has shortened (一槓一). A kong
-    with no live tile left to backfill ends the hand as a draw.
-    """
-    if position.wall_remaining < KONG_DEAD_WALL_BACKFILL_TILES:
-        return 0.0
-    wall_remaining = position.wall_remaining - KONG_DEAD_WALL_BACKFILL_TILES
-    after = replace(
-        position, wall_remaining=wall_remaining,
-        draws_remaining=min(
-            position.draws_remaining, remaining_draws(hand, wall_remaining=wall_remaining),
-        ),
-    )
-    unseen = [max(0, 4 - hand[tile] - public_counts[tile]) for tile in range(34)]
-    total = sum(unseen)
-    if total <= 0:
-        return 0.0
-    winners = [Player("attack") for _ in range(4)]
-    winners[position.seat].melds = list(melds)
-    winners[position.seat].kongs = list(kongs)
-    expected = 0.0
-    for tile, copies in enumerate(unseen):
-        if not copies:
-            continue
-        drawn = list(hand)
-        drawn[tile] += 1
-        post = tuple(drawn)
-        if _cached_shanten(post, len(melds) + len(kongs)) == -1:
-            deltas, _ = _settlement(
-                "tsumo", position.seat, None, winners, post, tile,
-                position.dealer_streak, scheme, kong_bloom=kong_bloom,
-                # As in play_trainer, only an own-draw kong can be 海底 as well.
-                wall_remaining=wall_remaining if kong_bloom else None,
-            )
-            expected += copies * deltas[position.seat]
-        else:
-            expected += copies * _best_discard_ev(
-                after, post, melds, kongs, public_counts, base_seed, sims,
-                scheme, calibration, opponent_shanten, opening_live_draw=False,
-            )
-    return expected / total
+    """Mean payment over the replacement tile of a kong that stands."""
+    expected, total = 0.0, 0
+    for copies, settled, after, post in _replacements(
+        position, hand, melds, kongs, public_counts, scheme, kong_bloom=kong_bloom,
+    ):
+        total += copies
+        expected += copies * (settled if settled is not None else _best_discard_ev(
+            after, post, melds, kongs, public_counts, base_seed, sims,
+            scheme, calibration, opponent_shanten, opening_live_draw=False,
+        ))
+    return expected / total if total else 0.0
 
 
 def _post_kong_state(
@@ -879,17 +960,19 @@ def evaluate_call(
     seed: int | None = None,
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
+    sims: int | None = None,
 ) -> CallEvaluation:
-    """EV of each call option and of passing, under shared random numbers.
+    """EV of each pon, chi and of passing, under shared random numbers.
 
     EV_SIMS selects each option's post-call discard. All actions are then
-    estimated at REFINE_SIMS under the same seed for display and selection.
-    Grading reuses those estimates before optionally escalating the pair.
+    estimated at ``sims`` (REFINE_SIMS) under the same seed for display and
+    selection. Grading reuses those estimates before optionally escalating the
+    pair. An offered 大明槓 is left out: it costs far more than the rest, and in
+    43 offers measured at a high budget it was never clearly the best answer.
 
     Approximations (documented, Phase 2a): pon/chi opens the hand (loses 門清
     and the migi option) and lets the player act now; its value is the best
-    post-call discard EV via ``ev_rank``. 大明槓 additionally averages that EV
-    over the observable unseen replacement distribution. Passing keeps the
+    post-call discard EV via ``ev_rank``. Passing keeps the
     concealed hand and owes no discard this turn, so it is resolved by
     ``evaluate_pass`` through the same terminals with no opening discard —
     every action on this screen is therefore mean signed payment. Tempo is
@@ -900,33 +983,71 @@ def evaluate_call(
     calibration = context.calibration.calibration
     opponent_shanten = context.calibration.opponent_shanten
     base_seed = _evaluation_seed(decision.position) if seed is None else seed
+    sims = quiz.REFINE_SIMS if sims is None else sims
 
-    # A 大明槓 has no discard to select: it averages over its replacement tile.
     option_best_discards = tuple(
         None if option.kind == "kong"
         else _option_rank(decision, option, base_seed, quiz.EV_SIMS, scheme, calibration, opponent_shanten)[1]
         for option in decision.options
     )
-    pass_estimate = _pass_estimate(decision, base_seed, quiz.REFINE_SIMS, scheme, calibration, opponent_shanten)
+    pass_estimate = _pass_estimate(decision, base_seed, sims, scheme, calibration, opponent_shanten)
     estimates = tuple(
-        _refine_call_discard(decision, option, discard, base_seed, quiz.REFINE_SIMS, scheme, calibration, opponent_shanten)
-        if option.kind != "kong" and discard is not None else None
+        _refine_call_discard(decision, option, discard, base_seed, sims, scheme, calibration, opponent_shanten)
+        if discard is not None else None
         for option, discard in zip(decision.options, option_best_discards)
     )
     pass_ev = pass_estimate.net_ev
     option_evs = tuple(
-        estimate.net_ev if estimate is not None else _refine_option(
-            decision, option, discard, base_seed, quiz.REFINE_SIMS, scheme, calibration, opponent_shanten,
+        None if option.kind == "kong" else estimate.net_ev if estimate is not None else _refine_option(
+            decision, option, discard, base_seed, sims, scheme, calibration, opponent_shanten,
         )
         for option, discard, estimate in zip(decision.options, option_best_discards, estimates)
     )
-    best_option_ev = max(option_evs, default=float("-inf"))
+    best_option_ev = max((ev for ev in option_evs if ev is not None), default=float("-inf"))
     best_index = option_evs.index(best_option_ev) if best_option_ev > pass_ev else None
     best_ev = pass_ev if best_index is None else option_evs[best_index]
     return CallEvaluation(
-        pass_ev, option_evs, best_index, best_ev, quiz.REFINE_SIMS,
+        pass_ev, option_evs, best_index, best_ev, sims,
         decision, base_seed, option_best_discards, scheme, context,
         (pass_estimate, *estimates),
+    )
+
+
+def evaluate_open_kong(
+    decision: TrainerCallDecision,
+    choice: int,
+    seed: int | None = None,
+    scheme: ScoringScheme = DEFAULT_SCHEME,
+    analysis: AnalysisContext | None = None,
+) -> OpenKongEvaluation | None:
+    """Compare a 大明槓 the player took with the best other answer.
+
+    None when the two cannot be told apart: that kong is not graded.
+    """
+    others = evaluate_call(decision, seed, scheme, analysis, OPEN_KONG_OTHER_SIMS)
+    best = others.action_estimates[0 if others.best_index is None else others.best_index + 1]
+    if best is None:
+        return None
+    tables = others.analysis.calibration
+    kong_ev, kong_error = _open_kong_estimate(
+        decision, decision.options[choice], others.base_seed, OPEN_KONG_SIMS,
+        others.scheme, tables.calibration, tables.opponent_shanten,
+    )
+    # Trials that share an opponents' deal are not independent.
+    best_error = ClusteredSampleMoments.from_clustered_values(
+        best.trial_values, best.trial_strata,
+    ).standard_error
+    if abs(kong_ev - others.best_ev) <= OPEN_KONG_Z * hypot(kong_error, best_error):
+        return None
+    option_evs = tuple(
+        kong_ev if index == choice else ev for index, ev in enumerate(others.option_evs)
+    )
+    won = kong_ev > others.best_ev
+    return OpenKongEvaluation(
+        others.pass_ev, option_evs, choice if won else others.best_index,
+        kong_ev if won else others.best_ev, others.best_ev_sims,
+        decision, others.base_seed, others.option_best_discards, others.scheme, others.analysis,
+        others.action_estimates,
     )
 
 
@@ -972,7 +1093,7 @@ def _option_uncertainty(evaluation: CallEvaluation | KongEvaluation) -> tuple[tu
     unresolved = []
     state = "clear"
     for slot, index in enumerate(indices):
-        if slot == best_slot:
+        if slot == best_slot or (index is not None and evaluation.option_evs[index] is None):
             continue
         gap = (
             paired_delta_moments(estimates[best_slot], estimates[slot])
