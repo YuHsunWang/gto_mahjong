@@ -315,7 +315,8 @@ Plays a whole hand start to finish with you, scoring every move live.
 It pauses when it's your turn, grades your discard by EV as you go, and tallies your
 model-best rate and total EV loss until a win / deal-in / draw, then summarizes. You can
 self-draw or ron, make legal chi/pon/open-kong calls, and declare concealed or added kongs;
-opponents call normally but do not declare kongs. You can
+opponents call normally but do not declare kongs. Taking or passing a win is not graded, and
+an open kong is graded only when the simulation can tell it from the best alternative. You can
 pick a seat and streak at the start to feel different positions relative to the dealer —
 a streak raises both the value of the dealer's win and the cost of dealing into them.
 

@@ -156,7 +156,6 @@ body:has(.app--home)::before {
   filter: none;
 }
 
-/* A full-width header, then one centred column. */
 .app {
   display: grid;
   grid-template-columns:
@@ -211,8 +210,6 @@ button {
 
 .skip-link:focus { transform: none; }
 
-/* ---------- top bar ---------- */
-
 .topbar {
   position: relative;
   isolation: isolate;
@@ -255,7 +252,6 @@ button {
   text-decoration: none;
 }
 
-/* The title, a brass rule with its diamond, then a sprig of golden shower. */
 .topbar h1 {
   display: flex;
   align-items: center;
@@ -302,8 +298,6 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- tiles ---------- */
-
 .tile {
   position: relative;
   display: inline-grid;
@@ -327,7 +321,6 @@ button {
   height: 100%;
 }
 
-/* A tile drawn inside running text, sized by the text around it. */
 .tile-mark {
   position: relative;
   display: inline-block;
@@ -383,6 +376,10 @@ button {
 .attack-defense-table .tile.tedashi::after { background: var(--blue); }
 .attack-defense-table .tile.wide::after { bottom: 10%; height: max(2px, 10%); }
 
+/* A discard on its way to the river passes over everything else on the table. */
+.tile.flying { z-index: 30 !important; }
+.table-core:has(.flying) { z-index: 2; }
+
 .tile.landed { animation: land 180ms cubic-bezier(.2, .8, .2, 1); }
 
 @keyframes land {
@@ -394,8 +391,6 @@ button {
   .handrow > .tile { transition: none; }
 }
 
-/* ---------- felt table ---------- */
-
 .table-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(360px, 30.5vw, 450px);
@@ -403,7 +398,6 @@ button {
   gap: var(--page-gap);
 }
 
-/* The table, then one centred row that says what to do next. */
 .table-board {
   position: relative;
   display: flex;
@@ -610,8 +604,6 @@ button {
 .dealer-chip { background: var(--sun); color: var(--sun-ink); }
 .seat-wind .declared { background: var(--red); color: #fff; }
 
-/* ---------- own hand ---------- */
-
 .handrow {
   display: flex;
   align-items: flex-end;
@@ -675,7 +667,6 @@ button {
 
 .hand-hint { font-size: 15px; text-align: center; }
 
-/* 底/台 scheme segmented toggle */
 .scheme-toggle { display: flex; align-items: center; justify-content: center; margin: 12px 0 2px; }
 .scheme-caption { margin-right: 10px; font-size: 14px; font-weight: 600; }
 .scheme-toggle button {
@@ -692,8 +683,6 @@ button {
 .scheme-toggle button:last-of-type { border-radius: 0 10px 10px 0; }
 .scheme-toggle button.active { background: var(--sun); color: var(--sun-ink); }
 .scheme-toggle button:focus-visible { z-index: 1; }
-
-/* ---------- call / kong prompt ---------- */
 
 .callbar {
   display: flex;
@@ -723,8 +712,6 @@ button {
 .callbar .call-btn .preview { display: flex; gap: 1px; }
 .callbar .call-btn.pass { border-color: var(--wood-hi); color: var(--ink-dim); }
 .callbar .call-btn:hover { border-color: var(--gold); }
-
-/* ---------- feedback ---------- */
 
 .verdict {
   display: flex;
@@ -852,8 +839,6 @@ details.evwrap summary {
   margin-top: 6px;
 }
 
-/* ---------- review rail ---------- */
-
 /* The review: paper beside the felt. The coach looks up from its head once a
    hand is graded, and only the rail scrolls when it is longer than the screen. */
 .review-rail {
@@ -881,7 +866,6 @@ details.evwrap summary {
 
 .review-empty { margin: 18px 0 14px; color: var(--ink-dim); font-size: 15px; }
 
-/* Her portrait stands in front of the garden, the verdict on clear paper. */
 .graded .current-decision {
   margin: 0 -18px 12px;
   border-bottom: 2px solid var(--brass-edge);
@@ -1018,8 +1002,6 @@ details.evwrap summary {
 .loss-card strong { font-size: 21px; font-variant-numeric: tabular-nums; }
 .loss-card span { color: var(--ink-dim); font-size: 12px; }
 
-/* ---------- generic controls ---------- */
-
 .controls {
   display: flex;
   gap: 8px;
@@ -1113,8 +1095,6 @@ details.evwrap summary {
   box-shadow: 0 4px 16px rgba(32, 51, 68, .16);
 }
 
-/* ---------- lobby ---------- */
-
 .home-brand { display: flex; align-items: center; gap: 15px; flex: 1 0 auto; }
 .home-brand .crest { width: 32px; height: 44px; transform: rotate(-8deg); }
 .home-bar h1 { flex: none; }
@@ -1136,7 +1116,6 @@ details.evwrap summary {
 .app--home { grid-template-columns: minmax(0, 1fr); row-gap: 0; padding-bottom: 0; }
 .app--home > * { grid-column: 1; }
 
-/* The table hall: she stands in the middle, the modes on both sides of her. */
 .lobby {
   position: relative;
   display: grid;
@@ -1326,7 +1305,6 @@ details.evwrap summary {
 .lobby-method summary { display: flex; align-items: center; justify-content: center; min-height: 44px; font-weight: 600; cursor: pointer; }
 .lobby-method p { margin: 0; padding: 4px 0 0; line-height: 1.8; }
 
-/* Folding sections share one arrow. */
 :is(.lobby-method, .rail-details) > summary { list-style: none; }
 :is(.lobby-method, .rail-details) > summary::-webkit-details-marker { display: none; }
 :is(.lobby-method, .rail-details) > summary::after {
@@ -1373,10 +1351,7 @@ details.evwrap summary {
   .lobby .lobby-card { transition: none; transform: none; }
 }
 
-/* The one action a screen is waiting for. */
 .btn.primary.slab { min-height: 58px; padding: 0 44px; border-radius: 14px; font-size: 22px; font-weight: 900; letter-spacing: .1em; }
-
-/* ---------- lessons ---------- */
 
 .lessons-welcome {
   display: grid;
@@ -1477,7 +1452,6 @@ details.evwrap summary {
   .lessons-welcome .note { font-size: 13px; }
 }
 
-/* score result */
 .score-total {
   background: var(--mist);
   border: 1px solid var(--hairline);
@@ -1489,8 +1463,6 @@ details.evwrap summary {
 
 .tile-preview { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; min-height: 40px; }
 
-/* ---------- result ---------- */
-
 .outcome {
   display: grid;
   grid-template-columns: 21% minmax(0, 1fr) 16%;
@@ -1499,7 +1471,6 @@ details.evwrap summary {
   min-height: 222px;
   overflow: hidden;
 }
-/* Daylight returns behind her. */
 .outcome > .coach-portrait {
   align-self: stretch;
   width: 100%;
@@ -1532,7 +1503,6 @@ details.evwrap summary {
 .outcome .controls { flex-direction: column; flex-wrap: nowrap; gap: 14px; margin: 0; padding: 14px 22px 14px 2px; }
 .outcome .controls .btn { min-height: 50px; padding: 0 8px; font-size: 17px; letter-spacing: 0; }
 
-/* 牌譜: replay the table at each graded decision. */
 .hand-review {
   display: grid;
   grid-template:
@@ -1601,8 +1571,6 @@ details.evwrap summary {
   .outcome .headline::before { animation: none; }
 }
 
-/* ---------- phones held sideways ---------- */
-
 .rotate-prompt[hidden] { display: none; }
 .rotate-prompt {
   position: fixed; inset: 0; z-index: 1000;
@@ -1619,7 +1587,6 @@ details.evwrap summary {
   .topbar h1 { gap: 14px; font-size: 20px; letter-spacing: .045em; white-space: nowrap; }
   .topbar:not(.home-bar)::after { width: 78px; height: 52px; margin: -8px 0 -14px; }
 
-  /* Lobby: the same hall, tightened. */
   .home-brand { gap: 9px; }
   .home-brand .crest { width: 23px; height: 32px; }
   .home-bar > button { padding: 0 16px; font-size: 14px; }
@@ -1645,7 +1612,6 @@ details.evwrap summary {
   /* The table has the whole width until the hand is graded. */
   .table-workspace { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .table-scroll, .felt { border-radius: 13px; }
-  /* The side seats run down both sides of the short hand row. */
   .felt {
     --rim: 4px;
     --felt-w: 100cqw;
@@ -1662,7 +1628,6 @@ details.evwrap summary {
   }
   /* The score badges need room above the hand. */
   .felt--scored { --own-h: calc(var(--hand-h) + 32px); }
-  /* What to do next stands on the empty cloth between the right river and seat. */
   .table-board {
     display: grid;
     grid-template: minmax(0, 1fr) auto auto 64px / minmax(0, 1fr) calc(50vw - 215px) 46px;

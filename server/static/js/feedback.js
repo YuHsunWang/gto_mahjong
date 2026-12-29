@@ -1,5 +1,3 @@
-// Decision feedback: net-EV comparison, paired-ranking state, and session mix.
-
 import { seatRole } from './table.js';
 import { joined, tileEl, tileMark, tileProse } from './tiles.js';
 import { withCoach } from './coach.js';
@@ -62,9 +60,9 @@ const FOLD_PRINCIPLES = {
   preserve_safe_inventory: '保留重複安全牌，供後續巡目使用',
 };
 
-// Optional Jev concept label for a graded mistake. The server omits it when
-// the decision was not a mistake, when the top pair is unresolved, or when the
-// answer sat under its confidence gate, so an absent label is the normal case.
+// The server omits the Jev mistake label when the decision was not a mistake,
+// when the top pair is unresolved, or when the answer sat under its confidence
+// gate, so an absent label is the normal case.
 const MISTAKE_LABELS = {
   rushed_narrow_wait: '搶窄聽',
   broke_wide_shape: '拆寬型',
@@ -82,6 +80,8 @@ function signed(value, digits = 2) {
   return `${value >= 0 ? '+' : ''}${value.toFixed(digits)}`;
 }
 
+export const TIE_LABEL = '≈ 差不多';
+
 function topPairContains(grade, tile) {
   const gap = grade?.top1_vs_top2;
   return gap && (tile === gap.top_discard || tile === gap.runner_up_discard);
@@ -98,7 +98,7 @@ export function verdictEl(verdict, marginal, evDelta, text, {
   const badge = document.createElement('span');
   badge.className = 'badge';
   if (unresolvedChoice) {
-    badge.textContent = rankingState === 'uncertain' ? '≈ 無法區分' : '≈ 差異很小';
+    badge.textContent = TIE_LABEL;
   } else {
     badge.textContent = VERDICT_LABELS[verdict] || verdict;
     if (marginal && rankingState === 'clear') badge.textContent += '（邊緣）';
@@ -303,8 +303,8 @@ export function rankingBannerEl(grade) {
   const banner = document.createElement('p');
   banner.className = `ranking-banner ranking-banner--${state}`;
   banner.textContent = state === 'uncertain'
-    ? '標 ≈ 的選擇，模擬分不出高下，當作一樣好。'
-    : '標 ≈ 的選擇，分數有先後，但差距很小。';
+    ? '≈ 差不多，模擬分不出高下'
+    : '≈ 差不多，差距很小';
   return banner;
 }
 
@@ -408,11 +408,11 @@ export function qualitySummaryEl(session, metadata, { playsHands = true } = {}) 
     qualityRow(VERDICT_LABELS.good, session.counts.good, 'q-correct'),
     qualityRow(VERDICT_LABELS.inaccuracy, session.counts.inaccuracy, 'q-inaccuracy'),
     qualityRow(VERDICT_LABELS.mistake, session.counts.mistake, 'q-wrong'),
-    qualityRow('排名無法分辨', session.unresolved, 'q-unresolved'),
+    qualityRow('≈ 不計分', session.unresolved, 'q-unresolved'),
   );
   const note = document.createElement('p');
   note.className = 'quality-note';
-  note.textContent = `${session.unresolved} 次排名無法分辨，不計入品質分數。`;
+  note.textContent = `${session.unresolved} 次標 ≈ 的選擇不計入品質分數。`;
   if (session.legacy) note.textContent += ` ${session.legacy} 筆舊紀錄缺少完整分類。`;
   section.append(note);
 
@@ -500,7 +500,6 @@ const BAND_LABELS = Object.fromEntries(
   Object.entries(VERDICT_BANDS).map(([verdict, band]) => [band, VERDICT_LABELS[verdict]]),
 );
 
-// The rail's headline: a verdict seal, the choice, and the gap to the leader.
 // A pick inside an unresolved top pair gets ≈ and no number, as in verdictEl.
 function headlineEl(grade, content) {
   const state = grade.ranking_state || 'clear';
@@ -518,7 +517,7 @@ function headlineEl(grade, content) {
   const line = document.createElement('p');
   line.className = 'delta';
   if (unresolved) {
-    line.textContent = '這一手不計分';
+    line.textContent = '本手不計分';
   } else {
     line.textContent = `預期淨得分差 ${fixed(grade.ev_delta)}`
       + (grade.marginal && state === 'clear' ? '（邊緣）' : '');
@@ -528,8 +527,7 @@ function headlineEl(grade, content) {
   return withCoach(el, unresolved ? 'unresolved' : grade.verdict, body);
 }
 
-// The choices with their gap to the leader, best first. Each row is
-// { label: nodes, score: { text, band, mine }, tile }.
+// The choices with their gap to the leader, best first.
 function optionListEl(grade, title, mineText, rows) {
   if (!rows.length) return null;
   const section = document.createElement('section');
@@ -553,7 +551,7 @@ function optionListEl(grade, title, mineText, rows) {
     const pill = document.createElement('span');
     pill.className = `option-pill ${score.band}`;
     pill.textContent = score.band === 'q-unresolved'
-      ? (grade.ranking_state === 'uncertain' ? '無法區分' : '差異很小')
+      ? '差不多'
       : BAND_LABELS[score.band] || '';
     row.append(name, mine, gap, pill);
     list.append(row);
@@ -571,8 +569,8 @@ function discardListEl(grade, chosenTile) {
       { label: [tileEl(discard, { size: 'sm' })], score: scores[discard], tile: discard })));
 }
 
-// Answers to a call or kong. The server sends no cut-offs for these, so only the
-// leader and the player's own answer carry a verdict.
+// The server sends no cut-offs for call and kong answers, so only the leader
+// and the player's own answer carry a verdict.
 function answerListEl(grade, answers) {
   const unresolved = (grade.ranking_state || 'clear') !== 'clear';
   return optionListEl(grade, '每個選擇和模型領先的差距', '你選的', answers.map(({ index, label, ev }) => {
@@ -614,7 +612,7 @@ export function reviewRailEl({
   grade = null,
   session,
   chosenTile = null,
-  choiceText = null, // text, or a list mixing text with drawn tiles
+  choiceText = null,
   answers = null, // a call's or kong's choices, best first: { index, ev, label() }
   seed = null,
   metadata = null,
@@ -650,7 +648,6 @@ export function reviewRailEl({
     const options = answers ? answerListEl(grade, answers) : discardListEl(grade, effectiveChosen);
     if (options) rail.append(options);
 
-    // Everything the old 摘要 / 選項格 tabs showed, one click away.
     const numbers = answers ? [answerTableEl(answers)] : [];
     if ((grade.ranking_state || 'clear') === 'clear' && grade.best?.discard !== undefined) {
       numbers.push(bestLineEl('模型領先選項：', tileMark(grade.best.discard), `（預期淨得分 ${fixed(grade.best.net_ev)}）`));

@@ -1,5 +1,3 @@
-"""Interactive trainer generator: termination, determinism, and call decisions."""
-
 import pytest
 
 from taimahjong.config import DEFAULT_RULES, RulesConfig
@@ -36,7 +34,7 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
 
     from taimahjong.tiles import parse_tiles
 
-    tile = 19  # 2s
+    tile = 19
     waiting = list(parse_tiles("111m456789p234s55789s"))
     waiting[tile] -= 1
     hand_tiles = [index for index, copies in enumerate(waiting) for _ in range(copies)]
@@ -78,7 +76,6 @@ def test_trainer_last_live_win_reports_one_extra_tai(monkeypatch, menqing_three,
 
 
 def _deal_waiting_hand(monkeypatch, winner, draws):
-    """Give ``winner`` a hand waiting on 2s and stack the wall; nobody declares, bots discard what they draw."""
     from random import Random
     from types import SimpleNamespace
 
@@ -139,8 +136,7 @@ def test_a_call_or_kong_by_anyone_ends_the_first_draw_window():
 
 
 def _play(seed, pick, call_pick=lambda decision: None):
-    """Drive one game; ``pick`` chooses each discard, ``call_pick`` each call
-    (default: pass every call, so the human stays concealed)."""
+    """By default every call is passed, so the human stays concealed."""
     gen = play_trainer(seed, human_seat=0)
     item = next(gen)
     decisions = []
@@ -155,7 +151,7 @@ def _play(seed, pick, call_pick=lambda decision: None):
 
 def test_human_gets_no_discard_calls_with_four_or_fewer_live_tiles(monkeypatch):
     # House rule (owner, 2026-11-27): the <= 4 live-tile cutoff also hides the
-    # human's chi/pon/大明槓 prompt; read the generator's wall when it asks.
+    # human's chi/pon/大明槓 prompt.
     import sys
     import taimahjong.trainer as trainer_module
     seen = []
@@ -173,7 +169,7 @@ def test_human_gets_no_discard_calls_with_four_or_fewer_live_tiles(monkeypatch):
 
 def test_trainer_games_terminate_with_valid_outcomes():
     for seed in range(1, 16):
-        decisions, outcome = _play(seed, _discard_drawn)  # passes all calls
+        decisions, outcome = _play(seed, _discard_drawn)
         assert outcome.outcome in {"tsumo", "ron", "draw"}
         assert outcome.turns > 0
         # Passing every call keeps the human concealed: no declared meld.
@@ -236,8 +232,6 @@ def test_trainer_validates_arguments():
     with pytest.raises(ValueError):
         next(play_trainer(True))
 
-
-# --- Phase 2a: pon/chi call decisions ---
 
 def test_human_is_offered_legal_pon_that_does_not_improve_shanten():
     from taimahjong.selfplay import Player, _cached_analysis, _cached_shanten
@@ -319,43 +313,128 @@ def test_post_call_world_counts_consumed_tiles_and_claimed_discard_once(monkeypa
     assert position.public_counts[offered] == 1
 
 
-def test_open_kong_call_can_be_evaluated_and_graded(monkeypatch):
+def _open_kong_offer():
     from dataclasses import replace
 
-    import taimahjong.trainer as trainer
     from taimahjong.selfplay import _cached_shanten
     from taimahjong.tiles import parse_tiles
 
     hand = parse_tiles("11123456m123p123s11z")
-    tile = next(index for index, count in enumerate(parse_tiles("1m")) if count)
-    position = next(play_trainer(1)).position
+    tile = 0
     position = replace(
-        position,
+        next(play_trainer(1)).position,
         hand=hand,
         own_melds=(),
         own_kongs=(),
-        public_counts=tuple(1 if index == tile else 0 for index in range(34)),
+        public_counts=tuple(int(index == tile) for index in range(34)),
         visible_counts=hand,
         shanten=_cached_shanten(hand, 0),
         draws_remaining=1,
     )
-    decision = TrainerCallDecision(
-        position,
-        tile,
-        discarder=1,
-        options=(CallOption("kong", (tile, tile, tile, tile), (tile, tile, tile)),),
-    )
+    return TrainerCallDecision(position, tile, discarder=1, options=(
+        CallOption("kong", (tile,) * 4, (tile,) * 3), CallOption("pon", (tile,) * 3, (tile,) * 2),
+    ))
+
+
+def test_an_offered_open_kong_is_not_simulated_unless_it_is_taken(monkeypatch):
+    # It ranks a hand per replacement tile, by far the slowest value on the
+    # screen, so 過 and 碰 must not wait for it.
+    import taimahjong.trainer as trainer
+
     monkeypatch.setattr(trainer.quiz, "EV_SIMS", 1)
     monkeypatch.setattr(trainer.quiz, "REFINE_SIMS", 2)
     monkeypatch.setattr(trainer.quiz, "ESCALATE_SIMS", 3)
 
-    evaluation = evaluate_call(decision, seed=41)
-    other_choice = None if evaluation.best_index == 0 else 0
+    def simulated(*_args, **_kwargs):
+        raise AssertionError("the 大明槓 was simulated")
 
-    assert len(evaluation.option_evs) == 1
-    assert evaluation.verdict_for(other_choice).verdict in {
-        "best", "good", "inaccuracy", "mistake",
-    }
+    monkeypatch.setattr(trainer, "_open_kong_estimate", simulated)
+    evaluation = evaluate_call(_open_kong_offer(), seed=41)
+    assert evaluation.option_evs[0] is None and evaluation.option_evs[1] is not None
+    assert evaluation.best_index in (None, 1)
+    assert 0 not in evaluation.indistinguishable_indices
+    for choice in (None, 1):
+        assert evaluation.verdict_for(choice).verdict in {"best", "good", "inaccuracy", "mistake"}
+
+
+@pytest.mark.parametrize("kong, graded", [
+    # (mean, standard error) around 過 = 1.0 ± 0.05; 碰 is worth less.
+    ((-1.0, 0.05), ("mistake", 2.0)),
+    ((3.0, 0.05), ("best", 0.0)),
+    ((0.7, 0.15), None),  # 0.3 worse, but the noise alone could do that
+    ((1.0, 0.0), None),
+])
+def test_a_taken_open_kong_is_graded_only_when_the_gap_is_larger_than_its_noise(monkeypatch, kong, graded):
+    from types import SimpleNamespace
+
+    import taimahjong.trainer as trainer
+
+    def estimate(mean):
+        return SimpleNamespace(
+            net_ev=mean, trial_values=(mean + 0.5, mean - 0.5) * 50, trial_strata=tuple(range(100)),
+        )
+
+    monkeypatch.setattr(trainer, "_option_rank", lambda *_args: (0.0, 1))
+    monkeypatch.setattr(trainer, "_pass_estimate", lambda *_args: estimate(1.0))
+    monkeypatch.setattr(trainer, "_refine_call_discard", lambda *_args: estimate(0.2))
+    monkeypatch.setattr(trainer, "_open_kong_estimate", lambda *_args: kong)
+    evaluation = trainer.evaluate_open_kong(_open_kong_offer(), 0, seed=41)
+    if graded is None:
+        assert evaluation is None
+        return
+    verdict = evaluation.verdict_for(0)
+    assert (verdict.verdict, verdict.ev_loss) == (graded[0], pytest.approx(graded[1]))
+    assert evaluation.option_evs == pytest.approx((kong[0], 0.2))
+    assert evaluation.best_index == (0 if graded[0] == "best" else None)
+    # 過 and 碰 may be close to each other; the kong's own grade is not 差不多.
+    assert evaluation.ranking_state == "clear" and not evaluation.indistinguishable_indices
+
+
+def test_repeated_deals_do_not_count_as_new_evidence_against_an_open_kong(monkeypatch):
+    """過 is valued on more trials than opponents' deals. Two deals seen 50 times
+    each say little, however many trials there are."""
+    from types import SimpleNamespace
+
+    import taimahjong.trainer as trainer
+
+    monkeypatch.setattr(trainer, "_option_rank", lambda *_args: (0.0, 1))
+    monkeypatch.setattr(trainer, "_refine_call_discard", lambda *_args: SimpleNamespace(
+        net_ev=0.2, trial_values=(0.2,) * 100, trial_strata=(0, 1) * 50,
+    ))
+    monkeypatch.setattr(trainer, "_pass_estimate", lambda *_args: SimpleNamespace(
+        net_ev=1.0, trial_values=(1.5, 0.5) * 50, trial_strata=(0, 1) * 50,
+    ))
+    monkeypatch.setattr(trainer, "_open_kong_estimate", lambda *_args: (0.0, 0.05))
+    assert trainer.evaluate_open_kong(_open_kong_offer(), 0, seed=41) is None
+
+
+def test_open_kong_weighs_each_replacement_by_its_unseen_copies(monkeypatch):
+    """The trials are shared out by copies, but a tile's weight must be exact,
+    and its discard must not be chosen on the numbers that value it."""
+    from types import SimpleNamespace
+
+    import taimahjong.trainer as trainer
+    from taimahjong.ukeire import discard_analysis
+
+    decision = _open_kong_offer()
+    hand = list(decision.position.hand)
+    hand[0] = 0
+    seen = {}
+
+    def value(drawn, discard, _views, public, declared, _turns, sims, seed, *_args, **_kwargs):
+        tile = next(index for index in range(34) if drawn[index] > hand[index])
+        seen[tile] = sims, seed
+        assert discard == discard_analysis(drawn, declared, public)[0].discard
+        return SimpleNamespace(trial_values=(float(tile),) * sims)
+
+    monkeypatch.setattr(trainer, "evaluate_discard", value)
+    monkeypatch.setattr(trainer, "_settlement", lambda *args, **_kwargs: ([float(args[5])] * 4, None))
+    mean, error = trainer._open_kong_estimate(decision, decision.options[0], 41, 300)
+    copies = [0] + [4 - count for count in hand[1:]]
+    assert mean == pytest.approx(sum(tile * n for tile, n in enumerate(copies)) / sum(copies))
+    assert error == 0.0
+    assert len({seed for _, seed in seen.values()}) == len(seen) > 20
+    assert sum(sims for sims, _ in seen.values()) == pytest.approx(300, abs=20)
 
 
 def test_taking_open_kong_draws_replacement_and_records_kong():
@@ -386,7 +465,6 @@ def test_taking_open_kong_draws_replacement_and_records_kong():
 
 
 def _first_call(seed_range=range(1, 20)):
-    """Return the first TrainerCallDecision offered, passing everything before."""
     for seed in seed_range:
         gen = play_trainer(seed, human_seat=0)
         item = next(gen)
@@ -423,7 +501,6 @@ def test_evaluate_call_is_deterministic_and_refines_best_and_chosen():
     assert decision is not None, "expected a call decision in seeds 1-19"
     a = evaluate_call(decision)
     b = evaluate_call(decision)
-    # Fixed CRN base seed -> identical refined best and verdict for passing.
     assert a.best_ev == b.best_ev
     assert a.best_index == b.best_index
     assert a.verdict_for(None) == b.verdict_for(None)
@@ -596,7 +673,7 @@ def test_taking_a_call_opens_hand_and_game_terminates():
             if isinstance(item, TrainerCallDecision) and not took:
                 took = True
                 called_from = (item.discarder, item.offered_tile)
-                item = gen.send(0)  # take the first offered call
+                item = gen.send(0)
             elif isinstance(item, TrainerDecision):
                 if took and item.position.own_melds:
                     saw_open = True
@@ -621,13 +698,11 @@ def test_trainer_rejects_invalid_call_choice():
         while not isinstance(item, TrainerOutcome):
             if isinstance(item, TrainerCallDecision):
                 with pytest.raises(ValueError):
-                    gen.send(999)  # out-of-range option index
+                    gen.send(999)
                 return
             item = gen.send(_discard_drawn(item.position) if isinstance(item, TrainerDecision) else None)
     pytest.fail("no call decision in seeds 1-19")
 
-
-# --- M6: self-draw kong decisions ---
 
 def test_human_kong_options_use_legality_without_a_shanten_filter():
     """Four-in-hand 暗槓 and a pon's fourth 加槓 are offered even when the
@@ -743,12 +818,16 @@ def test_concealed_kong_ev_settles_a_winning_replacement_with_bloom(monkeypatch,
 
 
 def test_open_kong_ev_settles_a_winning_replacement_without_bloom(monkeypatch):
+    from types import SimpleNamespace
+
     import taimahjong.trainer as trainer
     from taimahjong.selfplay import Player, _cached_shanten, _settlement
 
     public = tuple(1 if tile == 27 else 0 for tile in range(34))
     position = _kong_position("111z234567m234p234s5s", public_counts=public)
-    monkeypatch.setattr(trainer, "_best_discard_ev", lambda *_args, **_kwargs: 0.0)
+    monkeypatch.setattr(
+        trainer, "evaluate_discard", lambda *_args, **_kwargs: SimpleNamespace(trial_values=(0.0, 0.0)),
+    )
     option = CallOption("kong", (27,) * 4, (27,) * 3)
     decision = TrainerCallDecision(position, 27, 3, (option,))
 
@@ -765,8 +844,8 @@ def test_open_kong_ev_settles_a_winning_replacement_without_bloom(monkeypatch):
             deltas, _ = _settlement("tsumo", 0, None, players, tuple(completed), tile)
             expected += copies * deltas[0]
     assert expected > 0
-    assert trainer._open_kong_call_ev(decision, option, 1, 1) == pytest.approx(
-        expected / sum(unseen)
+    assert trainer._open_kong_estimate(decision, option, 1, 2) == pytest.approx(
+        (expected / sum(unseen), 0.0)
     )
 
 
@@ -888,8 +967,6 @@ def test_human_added_kong_can_be_robbed_and_skip_reaches_discard(monkeypatch):
     from dataclasses import replace
     assert replace(outcome, human_dealt_in=False).headline == "對手被別家胡（座位 1）"
 
-
-# --- M4: 連莊 state machine and dealer-aware trainer positions ---
 
 def test_streak_increments_on_dealer_win_and_draw():
     # 流局連莊 + a dealer win both keep the dealer on seat 0 and grow the streak;
@@ -1024,7 +1101,7 @@ def test_trainer_position_preserves_discards_called_out_of_river():
     assert opponent.view().lookup_turn == 7
 
 
-# --- 過水 (#136) -------------------------------------------------------------
+# 過水 (#136)
 
 _WAIT_2S = 19  # the waiting hand below wins on 2s or 5s
 _WAIT_5S = 22
@@ -1032,10 +1109,7 @@ _NEUTRAL = 8  # 9m: completes nothing and offers no call to anyone
 
 
 def _furiten_game(monkeypatch, human_seat, draws, waiting_seats=None, rules=DEFAULT_RULES, declare=False):
-    """A fixed deal: waiting seats hold a 2s/5s wait, bots discard what they draw.
-
-    ``draws`` lists the live draws in turn order from the dealer (seat 0).
-    The wall repeats tiles beyond four copies, so the declaration EV (which
+    """The wall repeats tiles beyond four copies, so the declaration EV (which
     samples the unseen tiles) is replaced by a fixed answer.
     """
     from random import Random

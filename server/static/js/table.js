@@ -1,5 +1,5 @@
-// Landscape four-seat table. Each seat keeps its hand along its own edge with its
-// exposed sets at its own right hand, and the rivers surround the centre card.
+// Each seat keeps its hand along its own edge with its exposed sets at its
+// own right hand, and the rivers surround the centre card.
 // Every tile that is not in the viewer's hand has the same size.
 
 import { tileBackEl, tileEl, countsToTiles, faceText } from './tiles.js';
@@ -26,7 +26,7 @@ export function seatRole(seat, viewerSeat) {
 }
 
 // The first discard lies nearest the centre at its owner's left hand, and every
-// further row lies closer to the owner. Returns the cell as [row, column].
+// further row lies closer to the owner.
 function riverCell(position, index, total) {
   const line = Math.floor(index / RIVER_ROW) + 1;
   const back = Math.ceil(total / RIVER_ROW) + 1 - line;
@@ -156,8 +156,6 @@ function opponentSeatEl(position, opponent, viewerSeat) {
   return section;
 }
 
-// The table's only label: each seat's wind on its own side, who deals, who has
-// declared, the turn and the tiles left to draw.
 function centerBox(position) {
   const box = document.createElement('div');
   box.className = 'center-box';
@@ -257,8 +255,6 @@ function coreUnits(...rivers) {
   return 6.9 + 1.18 * (rows[0] + rows[1]);
 }
 
-// handOptions configures the live hand embedded in the bottom band. offeredFrom is
-// the seat whose last discard may be claimed.
 export function feltEl(position, {
   offeredFrom = null,
   offeredTileChosen = false,
@@ -358,7 +354,7 @@ export function handEl(handCounts, {
     if (onDiscard) {
       el.addEventListener('click', () => {
         if (lifted === el) {
-          onDiscard(tile);
+          onDiscard(tile, el.getBoundingClientRect());
           return;
         }
         if (lifted) lifted.classList.remove('lifted');
@@ -387,7 +383,6 @@ export function handEl(handCounts, {
 
 export const DISCARD_HINT = '點牌選取，再點同一張打出';
 
-// `content` is text, or a list mixing text with drawn tiles.
 export function computingEl(content) {
   const el = document.createElement('div');
   el.className = 'computing';

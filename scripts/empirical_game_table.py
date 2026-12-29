@@ -67,7 +67,6 @@ def _code(profile: tuple[str, ...]) -> str:
 def interval(
     values: list[float], *, resamples: int, seed: int, confidence: float = 0.95,
 ) -> tuple[float, float]:
-    """Percentile bootstrap of the mean of one per-case series."""
     count = len(values)
     rng = Random(seed)
     draws = sorted(
@@ -90,7 +89,6 @@ def verdict(low: float, high: float) -> str:
 
 
 def robust(intervals: list[tuple[float, float]]) -> tuple[bool, str]:
-    """Does every bootstrap seed give the same verdict?"""
     verdicts = {verdict(low, high) for low, high in intervals}
     if len(verdicts) == 1:
         return True, ""
@@ -102,7 +100,6 @@ def robust(intervals: list[tuple[float, float]]) -> tuple[bool, str]:
 def case_gains(
     game: EmpiricalGame, profile: tuple[str, ...], role: int, reply: str,
 ) -> list[float]:
-    """Per-case mean paired gain from one role switching to ``reply``."""
     candidate = list(profile)
     candidate[role] = reply
     base, other = game.units[profile], game.units[tuple(candidate)]
@@ -123,9 +120,7 @@ def restricted_regret(
     resamples: int,
     seed: int,
 ) -> tuple[float, float, float]:
-    """``regret_interval`` over ``roles`` only, everything else identical.
-
-    With ``roles = (0, 1, 2, 3)`` this reproduces
+    """With ``roles = (0, 1, 2, 3)`` this reproduces
     :meth:`EmpiricalGame.regret_interval` exactly, which is what
     ``check_against_regret_interval`` asserts.
     """
@@ -215,9 +210,7 @@ def role_table(
     baseline: str = "efficiency",
     depth_of: dict[int, int] | None = None,
 ) -> None:
-    """One role at a time, deviating away from ``baseline``.
-
-    The baseline matters more than it looks.  Deviating from all-efficiency
+    """The baseline matters more than it looks.  Deviating from all-efficiency
     measures the gradient at the profile production actually plays; deviating
     from an all-defensive profile measures it at that profile.  A depth-by-role
     cell can pay at one and not the other, and only the second says anything

@@ -1,6 +1,4 @@
-"""Measure the marginal EV of each kong type for the acting seat.
-
-Seat 0 is given the tested kong policy while seats 1-3 never kong, so seat 0's
+"""Seat 0 is given the tested kong policy while seats 1-3 never kong, so seat 0's
 mean point delta is its kong lift against otherwise identical opponents. Walls
 are seed-paired across policies (same seed -> same shuffle), so the EV delta
 between policies isolates the kong decision with shared sampling noise. The

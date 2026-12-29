@@ -1,4 +1,3 @@
-// Original tile artwork, drawn from plain shapes plus brush outlines.
 // Every face is drawn once in a hidden sprite. A tile on the page is only a few
 // <use> references, so a full table stays light and follows the theme variables.
 // Engine indices stay 0–33; flowers use a separate, sample-only API.
@@ -78,7 +77,6 @@ function glyph(name, color, x, y, width, height) {
 
 /* ---------- faces: artwork centred on (0, 0) in an 80 × 100 box ---------- */
 
-// The point `radius` above the centre and `side` to its right, turned clockwise.
 function polar(radius, degrees, side = 0) {
   const a = degrees * Math.PI / 180;
   return `${round(side * Math.cos(a) + radius * Math.sin(a))} ${round(side * Math.sin(a) - radius * Math.cos(a))}`;
@@ -108,8 +106,7 @@ function medallion() {
     + `<path d="${petals(8, 2.6, 9.6, 2.7)}" fill="${face}"/>`;
 }
 
-// One bamboo cane: two jointed lengths, each with a knot at both ends. A slanted
-// cane is a single length, which stays readable on a small tile.
+// A slanted cane is a single length, which stays readable on a small tile.
 function cane(x, y, length, width, color, angle = 0) {
   const knot = width * .36, end = width / 2 - knot / 2, shaft = width * .37, waist = width * .27;
   const joint = (top, bottom) => {
@@ -247,11 +244,8 @@ function flower(t, name) {
     + `<g class="tile-lip" transform="translate(.9 1.4)">${art}</g>${art}`;
 }
 
-/* ---------- bodies ---------- */
-
 const DEPTH = 19; // how much of a lying tile's near side is in view
 
-// A tile lying on the table: its upper face, then the two layers of its side.
 function slab(w, h, face, edge, upper, lower, shine, light) {
   const top = h - DEPTH;
   return `<rect width="${w}" height="${h}" rx="11" fill="${lower}"/><rect y="${top}" width="${w}" height="${DEPTH}" rx="11" fill="url(#tile-foot-shade)"/>`
@@ -261,7 +255,6 @@ function slab(w, h, face, edge, upper, lower, shine, light) {
     + path(`M3.2 ${top - 14}V13Q3.2 3.2 13 3.2H${w - 14}`, shine, 1.7);
 }
 
-// A tile standing up, seen from slightly above: its two-layer top, then a front.
 function upright(near, far, edge, shine, light) {
   return `<rect width="96" height="60" rx="11" fill="${far}"/><rect width="96" height="60" rx="11" fill="url(#tile-top-light)"/>`
     + `<rect y="8" width="96" height="60" rx="10" fill="${near}"/><rect y="8" width="96" height="60" rx="10" fill="${shine}" opacity=".55"/>`
@@ -270,9 +263,8 @@ function upright(near, far, edge, shine, light) {
     + path('M3.4 118V26Q3.4 17.4 13 17.4H82', shine, 1.7);
 }
 
-// One tile of a side seat's hand: its two-layer top, then its back leaning into
-// view. The next tile stands `step` further down and covers the rest, so only the
-// last one shows its near side. style.css repeats these numbers for .seat-hand.
+// In a side seat's hand each tile stands `step` below the one before and
+// covers the rest, so only the last one shows its near side. style.css repeats these numbers for .seat-hand.
 const EDGE = Object.freeze({ width: 90, height: 98, step: 62 });
 
 function standing() {
@@ -343,9 +335,8 @@ function frame(w, h, kind, content) {
   return svgNode(`<svg ${NS} viewBox="0 0 ${w} ${h}" class="tile-art tile-${kind}-art" aria-hidden="true" focusable="false">${content}</svg>`);
 }
 
-// `stance`: 'flat' on the table, or 'upright' in a hand.
-// `turn`: clockwise quarter turns of the artwork. The body never turns, so light
-// and thickness stay the same for all four seats.
+// `turn` turns only the artwork. The body never turns, so light and
+// thickness stay the same for all four seats.
 export function tileFaceSvg(tile, { stance = 'flat', turn = 0 } = {}) {
   if (!Number.isInteger(tile) || tile < 0 || tile > 33) throw new RangeError('Tile index must be 0–33');
   const wide = turn % 180 !== 0;
@@ -363,8 +354,6 @@ export function flowerFaceSvg(name) {
   return frame(96, 132, 'face', `<use href="#tile-face-flat"/>${flower(PIGMENT, name)}`);
 }
 
-// 'upright' is a hand seen from behind, 'left' and 'right' stand in the side
-// seats' hands, and 'flat' or 'flat-wide' lie face down.
 export function tileBackSvg(view = 'upright') {
   if (view === 'left' || view === 'right') {
     const mirror = view === 'right' ? ` transform="matrix(-1 0 0 1 ${EDGE.width} 0)"` : '';

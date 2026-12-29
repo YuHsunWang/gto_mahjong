@@ -1,6 +1,4 @@
-"""Opt-in exact shallow-endgame outcome/payment oracle for EV measurement.
-
-This module is deliberately separate from :mod:`taimahjong.ev`.  It knows all
+"""This module is deliberately separate from :mod:`taimahjong.ev`.  It knows all
 four concealed hands and a short live-wall multiset, exhaustively branches on
 every physical draw order, and applies one deterministic discard policy.  It is
 an oracle for reference tests and corpus measurements, not a production model.
@@ -241,7 +239,6 @@ def terminal_payment(
     wall_remaining: int | None = None,
     rules: RulesConfig = DEFAULT_RULES,
 ) -> ReferencePayment:
-    """Apply the written outcome contract through the shared house settlement."""
     if kind not in OUTCOME_KINDS:
         raise ValueError(f"unknown reference outcome: {kind}")
     if kind == "draw":
@@ -399,9 +396,7 @@ def evaluate_candidate(
     wall_remaining: int | None = None,
     opening_live_draw: bool = False,
 ) -> ExactEvaluation:
-    """Exhaust every physical order of ``state.wall`` after one legal discard.
-
-    As in rollout, ``wall_remaining`` counts real live tiles before future
+    """As in rollout, ``wall_remaining`` counts real live tiles before future
     draws, and ``opening_live_draw`` marks a discard after a normal live draw.
     """
     live_remaining = len(state.wall) if wall_remaining is None else wall_remaining
@@ -531,7 +526,6 @@ def standard_small_wall_state(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     wall: tuple[int, ...] = (30, 31, 32, 33),
 ) -> ReferenceState:
-    """A valid four-hand fixture with distinct waits and a four-tile wall."""
     base = "123456m123p123s"
     players = (
         ReferencePlayer(parse_tiles(base + "111z5z")),
@@ -601,7 +595,6 @@ def stratified_small_wall_state(
     wall_depth: int,
     declared_opponents: int,
 ) -> ReferenceState:
-    """Build the ordinary draw-dominated corpus family from named strata."""
     try:
         actor = list(parse_tiles(_ACTOR_HANDS[hand_state]))
         wall = _SAFE_WALL[:wall_depth]
@@ -654,7 +647,6 @@ def _deal_in_small_wall_state(
     wall_depth: int,
     declared_opponents: int,
 ) -> ReferenceState:
-    """Build a state where every legal first discard deals into a wait."""
     try:
         counts = _DEAL_IN_COUNTS[hand_state]
         wall = _DEAL_IN_WALL[:wall_depth]
@@ -694,7 +686,6 @@ def _actor_tsumo_small_wall_state(
     dealer_streak: int,
     scheme: ScoringScheme,
 ) -> ReferenceState:
-    """Build a four-draw state whose exact best discard self-draws surely."""
     actor = list(parse_tiles("123456789m2234p123s"))
     actor[0] += 1
     return ReferenceState(
@@ -720,9 +711,8 @@ def _probabilistic_small_wall_state(
     wall: tuple[int, ...],
     declared_opponents: int,
 ) -> ReferenceState:
-    """Build a tenpai state whose wall ordering reaches different terminals."""
     actor = list(parse_tiles(_ACTOR_HANDS["tenpai"]))
-    actor[32] += 1  # post-draw 6z
+    actor[32] += 1
     return ReferenceState(
         _players_with_actor(
             tuple(actor),
@@ -759,7 +749,6 @@ def _scheme_name(scheme: ScoringScheme) -> str:
 
 
 def representative_reference_cases() -> tuple[ReferenceCase, ...]:
-    """Return the auditable 26-case stratified acceptance corpus."""
     specs = (
         _CorpusSpec("draw", "tenpai", 0, 0, SCHEME_3_1, 1, 0),
         _CorpusSpec("draw", "1-shanten", 1, 0, SCHEME_5_2, 2, 1),

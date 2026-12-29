@@ -1,6 +1,4 @@
-"""Seat-exchangeability probe for the production opponent model.
-
-Real positions have no ground truth, so a bias in the opponent model can only
+"""Real positions have no ground truth, so a bias in the opponent model can only
 be argued about. This builds a position where the answer is known by symmetry
 instead: the acting seat's hand is drawn from the very distribution the sampler
 uses for opponents, every seat's public state is empty, and all four draw the
@@ -68,7 +66,6 @@ MIN_ACTOR_WIN_SHARE = 0.70
 
 @contextmanager
 def _shanten_model(enabled: bool):
-    """Switch the observed-shanten layer off for both seats at once."""
     saved = ev._default_opponent_shanten
     if not enabled:
         ev._default_opponent_shanten = lambda: None
@@ -123,9 +120,7 @@ def _exchangeable_trials(
     calibrated: bool = True,
     shanten_model: bool = True,
 ) -> tuple[list[float], dict[int, float], int]:
-    """Play ``trials`` exchangeable hands and return payments and wins by seat.
-
-    ``seeded_tenpai``, ``calibrated`` and ``shanten_model`` switch off one
+    """``seeded_tenpai``, ``calibrated`` and ``shanten_model`` switch off one
     opponent-model layer each, so a failure can be attributed rather than
     merely observed. Each switch applies to the acting seat's hand as well,
     or turning a layer off would itself break exchangeability.

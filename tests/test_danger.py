@@ -132,7 +132,7 @@ def test_adding_visible_neighbor_copies_never_increases_danger():
 
 def test_shape_level_river_evidence_discounts_required_kinds_only():
     empty = _assessment(1)
-    opponent = OpponentView([0, 2], [])  # 1m early, 3m in the recent third
+    opponent = OpponentView([0, 2], [])
     river = _assessment(1, opponent)
     shapes = _shape_map(river)
     assert shapes[("tanki", (1,))].river_multiplier == 1.0

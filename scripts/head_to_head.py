@@ -1,5 +1,3 @@
-"""Run one reproducible, alternating-seat ev_aware-versus-attack batch."""
-
 from __future__ import annotations
 
 import argparse

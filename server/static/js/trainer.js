@@ -1,13 +1,15 @@
-// 整場 (trainer): play a full hand with per-decision EV feedback and a
-// persistent scorecard. Sessions live server-side; the session id is kept in
-// sessionStorage so a page reload resumes the same hand.
+// Sessions live server-side; the session id is kept in sessionStorage so a
+// page reload resumes the same hand.
 
 import { post, get, showError } from './api.js';
 import { portraitEl } from './coach.js';
 import { clearNextSeed, nextDeal } from './deal.js';
+import {
+  afterDiscard, dropDrawnTile, flyOpponentDiscard, flyOwnDiscard, reducedMotion, turnFrames, TURN_MS,
+} from './motion.js';
 import { joined, tileEl, tileMark } from './tiles.js';
 import { feltEl, handEl, computingEl, DISCARD_HINT, seatRole } from './table.js';
-import { reviewRailEl, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
+import { reviewRailEl, TIE_LABEL, tileScores, VERDICT_LABELS, publicEvidenceEl } from './feedback.js';
 import { record, recordOutcome, summary, handSummary, choiceIsUnresolved } from './stats.js';
 import { schemeParams } from './scheme.js';
 
@@ -21,7 +23,6 @@ function callLabel(option) {
   return CALL_LABELS[option.kind];
 }
 
-// The labels below are lists of text and drawn tiles, ready for append().
 function kongLabel(option) {
   return [option.kind === 'concealed' ? '暗槓 ' : '加槓 ', tileMark(option.tile)];
 }
@@ -30,7 +31,10 @@ function optionLabel(decision, choice) {
   const isCall = decision.type === 'call';
   if (choice === null) return [isCall ? '過（不鳴）' : '不槓'];
   const option = decision.options[choice];
-  return isCall ? [`${callLabel(option)} `, ...option.meld.map(tileMark)] : kongLabel(option);
+  if (!isCall) return kongLabel(option);
+  // One tile names a 大明槓 too, as for 暗槓 and 加槓: four overran the phone rail.
+  const tiles = option.kind === 'kong' ? option.meld.slice(0, 1) : option.meld;
+  return [`${callLabel(option)} `, ...tiles.map(tileMark)];
 }
 
 function choiceLabel(decision, feedback) {
@@ -59,13 +63,13 @@ function outcomeTitle(decision) {
 }
 
 export function trainerScreen(root) {
-  let state = null; // last server session payload
-  let phase = 'boot'; // boot | failed | awaiting | acting | feedback | review
+  let state = null;
+  let phase = 'boot';
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
-  let history = []; // this hand's graded decisions: { decision, feedback }
+  let history = [];
   let reviewIndex = null;
-  let retry = null; // what 再試一次 repeats after a failed start or resume
+  let retry = null;
   // A reply that lands after leaving must not draw over the next screen.
   let left = false;
   window.addEventListener('hashchange', () => { left = true; }, { once: true });
@@ -107,7 +111,6 @@ export function trainerScreen(root) {
     else retry = openTable; // still holds the chosen number, and clears it once dealt
   }
 
-  // Returns whether this screen now shows the new hand.
   async function start(seed, humanSeat, dealerStreak) {
     phase = 'boot';
     render();
@@ -119,17 +122,16 @@ export function trainerScreen(root) {
       sessionStorage.setItem(SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
-      frozen = null;
-      feedback = null;
-      phase = 'awaiting';
     } catch (error) {
       if (left) return false;
       showError(error);
       phase = 'failed';
       retry = () => start(seed, humanSeat, dealerStreak);
+      render();
+      return false;
     }
-    render();
-    return phase === 'awaiting';
+    playTurns(0);
+    return true;
   }
 
   // The hand's own loss goes in with its result, so an abandoned hand never
@@ -171,16 +173,52 @@ export function trainerScreen(root) {
     render();
   }
 
-  async function act(move, computingText) {
+  async function playTurns(since) {
+    if (left) return;
+    frozen = null;
+    feedback = null;
+    const frames = reducedMotion() ? [] : turnFrames(state.decision, since);
+    if (frames.length) {
+      phase = 'turns';
+      let skipped = false;
+      let wake = null;
+      const board = document.createElement('section');
+      board.className = 'table-board';
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      const skip = document.createElement('button');
+      skip.className = 'btn';
+      skip.textContent = '跳過 ▶';
+      skip.addEventListener('click', () => { skipped = true; wake?.(); });
+      controls.append(skip);
+      for (const [index, { seat, position }] of frames.entries()) {
+        const river = position.opponents.find((opponent) => opponent.seat === seat).river;
+        const table = feltEl(position, { newRiverFrom: new Map([[seat, river.length - 1]]) });
+        board.replaceChildren(table, controls);
+        if (index === 0) root.replaceChildren(header(), workspace(board));
+        flyOpponentDiscard(table, seat);
+        await new Promise((resolve) => { wake = resolve; setTimeout(resolve, TURN_MS); });
+        if (left) return;
+        if (skipped) break;
+      }
+    }
+    phase = 'awaiting';
+    render();
+    if (frames.length) dropDrawnTile(root);
+  }
+
+  async function act(move, computingText, from = null) {
     frozen = state.decision;
     phase = 'acting';
-    render(computingText);
+    render(computingText, move);
+    flyOwnDiscard(root, from);
     try {
       state = await post(`/api/trainer/${state.session_id}/act`, {
         step: state.step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
-      // 胡／過 is not graded (no feedback), so it skips the feedback screen.
+      // 胡／過, and a 大明槓 the model cannot settle, are not graded (no
+      // feedback), so they skip the feedback screen.
       if (feedback) {
         record('trainer', feedback, state.scheme.id);
         history.push({ decision: frozen, feedback });
@@ -189,12 +227,11 @@ export function trainerScreen(root) {
       if (state.decision.type === 'outcome') {
         recordHand();
       }
-      if (feedback) {
-        phase = 'feedback';
-      } else {
-        frozen = null;
-        phase = 'awaiting';
+      if (!feedback) {
+        playTurns(frozen.public_evidence.cutoff);
+        return;
       }
+      phase = 'feedback';
     } catch (error) {
       showError(error);
       if (error.status === 409) {
@@ -209,10 +246,7 @@ export function trainerScreen(root) {
   }
 
   function advance() {
-    frozen = null;
-    feedback = null;
-    phase = 'awaiting';
-    render();
+    playTurns(frozen.public_evidence?.cutoff ?? 0);
   }
 
   function review(index) {
@@ -257,7 +291,7 @@ export function trainerScreen(root) {
       ['good', VERDICT_LABELS.good, hand.counts.good],
       ['inaccuracy', VERDICT_LABELS.inaccuracy, hand.counts.inaccuracy],
       ['mistake', VERDICT_LABELS.mistake, hand.counts.mistake],
-      ['unresolved', '≈ 無法區分', hand.unresolved],
+      ['unresolved', '≈ 不計分', hand.unresolved],
     ].forEach(([key, label, count]) => {
       const item = document.createElement('li');
       item.dataset.verdict = key;
@@ -339,11 +373,12 @@ export function trainerScreen(root) {
     timeline.setAttribute('role', 'group');
     timeline.setAttribute('aria-label', '牌譜時間軸');
     const verdicts = history.map(({ feedback: grade }) => choiceIsUnresolved(grade) ? 'unresolved' : grade.verdict);
+    const verdictText = (index) => (verdicts[index] === 'unresolved'
+      ? TIE_LABEL : VERDICT_LABELS[verdicts[index]] || verdicts[index]);
     const cells = verdicts.map((verdict, index) => {
       const cell = replayButton(String(index + 1), () => jump(index));
       cell.className = `replay-cell ${verdict}`;
-      const label = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
-      cell.setAttribute('aria-label', `第 ${index + 1} 手，${label}`);
+      cell.setAttribute('aria-label', `第 ${index + 1} 手，${verdictText(index)}`);
       return cell;
     });
     timeline.append(...cells);
@@ -400,7 +435,7 @@ export function trainerScreen(root) {
       const verdict = verdicts[frame];
       progress.textContent = `第 ${frame + 1} / ${history.length} 手`;
       pill.className = `replay-pill ${verdict}`;
-      pill.textContent = verdict === 'unresolved' ? '≈ 無法區分' : VERDICT_LABELS[verdict] || verdict;
+      pill.textContent = verdictText(frame);
       choice.replaceChildren(...choiceLabel(decision, grade));
       recommendation.replaceChildren('模型建議：', ...recommendationLabel(decision, grade));
       prev.setAttribute('aria-disabled', String(frame === 0));
@@ -426,7 +461,10 @@ export function trainerScreen(root) {
       metadata: state,
       graded: (frozen || state.decision).type !== 'win',
     });
-    rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    // The record already holds every discard, so it waits until the last one is shown.
+    if (phase !== 'turns') {
+      rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    }
     shell.append(board, rail);
     return shell;
   }
@@ -499,13 +537,14 @@ export function trainerScreen(root) {
     return bar;
   }
 
-  // The choices of a call or kong for the coach, highest estimate first.
+  // The choices of a call or kong for the coach, highest estimate first. An
+  // offered 大明槓 the player did not take has no estimate and no row.
   function answerRows(decision) {
     return [null, ...decision.options.keys()].map((index) => ({
       index,
       ev: index === null ? feedback.pass_ev : feedback.option_evs[index],
       label: () => optionLabel(decision, index),
-    })).sort((a, b) => b.ev - a.ev);
+    })).filter(({ ev }) => ev !== null).sort((a, b) => b.ev - a.ev);
   }
 
   function outcomeScreen(decision) {
@@ -599,7 +638,7 @@ export function trainerScreen(root) {
       hint.textContent = DISCARD_HINT;
       board.append(feltEl(decision.position, {
         handOptions: {
-          onDiscard: (tile) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…']),
+          onDiscard: (tile, from) => act({ action: 'discard', tile }, ['你打 ', tileMark(tile), '，評分中…'], from),
         },
       }), hint);
     } else if (decision.type === 'kong') {
@@ -676,7 +715,7 @@ export function trainerScreen(root) {
     return el;
   }
 
-  function render(computingText) {
+  function render(computingText, move) {
     if (left) return;
     root.replaceChildren(header());
     if (phase === 'boot') {
@@ -692,9 +731,10 @@ export function trainerScreen(root) {
       const board = document.createElement('section');
       board.className = 'table-board';
       const offered = decision.type === 'call' || decision.type === 'win';
-      board.append(feltEl(decision.position, {
+      const table = move?.action === 'discard' ? afterDiscard(decision.position, move.tile) : decision.position;
+      board.append(feltEl(table, {
         offeredFrom: offered ? decision.discarder : null,
-        handOptions: { drawnTile: offered ? null : decision.position.drawn_tile },
+        handOptions: { drawnTile: offered ? null : table.drawn_tile },
       }), thinkingEl(computingText || '計算 net EV 中…'));
       root.append(workspace(board));
       return;
@@ -703,7 +743,6 @@ export function trainerScreen(root) {
       root.append(feedbackScreen());
       return;
     }
-    // awaiting: render the server's current decision (or the outcome)
     if (state.decision.type === 'outcome') {
       root.append(outcomeScreen(state.decision));
       const handReview = handReviewEl();

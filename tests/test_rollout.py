@@ -1,5 +1,3 @@
-"""Single-trial terminal rollout convergence and invariants."""
-
 from collections import Counter
 from dataclasses import replace
 from math import sqrt
@@ -31,7 +29,7 @@ from taimahjong.tiles import parse_tiles
 def test_rollout_last_live_tsumo_scores_one_extra_tai(menqing_three):
     rules = replace(DEFAULT_RULES, menqing_self_draw_three=menqing_three)
     waiting = list(parse_tiles("111m456789p234s55789s"))
-    tile = 19  # 2s
+    tile = 19
     waiting[tile] -= 1
     players = [
         Player("attack", list(parse_tiles("147m147p147s1234567z")))
@@ -90,7 +88,7 @@ def test_rollout_last_live_discard_scores_river_bottom(calibrated, acting_seat):
         assert run((), tile).value_units == ordinary.value_units
 
 
-FIRST_CHARACTER = 0  # 1m, the opening discard in the priced-claim tests
+FIRST_CHARACTER = 0
 TRIALS_PER_CANDIDATE = 2_048
 STANDARD_ERROR_MULTIPLIER = 4.0
 CONVERGENCE_CANDIDATES = (

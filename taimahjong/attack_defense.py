@@ -21,7 +21,6 @@ def risk_levels(risks: dict[int, float]) -> dict[int, str]:
 
 
 def recommendation(observation: DecisionSnapshot, shanten_after: int) -> dict:
-    """Fourth-round table in docs/midgame-attack-defense.md."""
     wall = observation.wall_remaining
     if wall >= 20 or wall >= 10 and shanten_after == 0:
         verdict, strategy = "該進攻", "attack"

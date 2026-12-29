@@ -66,9 +66,7 @@ def _opponent(dealer_streak: int = STREAK) -> OpponentView:
 
 @contextlib.contextmanager
 def _captured_terminals(store: dict):
-    """Record the per-world terminal distributions ``ev_rank`` summarises.
-
-    ``ev_rank`` returns only the summary entry, so the payout split has to be
+    """``ev_rank`` returns only the summary entry, so the payout split has to be
     read off the terminals themselves.  This wraps ``_rollout_entry`` rather
     than rebuilding the worlds, which keeps the decomposition honest -- it is
     the same sample the reported entry is computed from -- at the cost of
@@ -88,7 +86,6 @@ def _captured_terminals(store: dict):
 
 
 def _tenpai_column() -> dict:
-    """Which discards reach tenpai, and how wide each resulting wait is."""
     rows = []
     for tile in range(34):
         if not HAND[tile]:
@@ -146,7 +143,6 @@ def _genbutsu_column() -> dict:
 
 
 def _decomposition_column(discard: int, turns: int, sims: int, seed: int) -> dict:
-    """Split one push candidate's payout by terminal kind and by payer."""
     store: dict = {}
     with _captured_terminals(store):
         entry = ev.ev_rank(
@@ -228,9 +224,7 @@ def _decomposition_column(discard: int, turns: int, sims: int, seed: int) -> dic
 
 
 def _streak_column(turns: int, sims: int, seed: int) -> dict:
-    """Vary only ``dealer_streak``; everything else is held fixed.
-
-    A flat ``attack_ev`` would support the ticket (the payout would have to
+    """A flat ``attack_ev`` would support the ticket (the payout would have to
     come from the hand).  Linear growth with a fixed ``p_win`` localises it in
     the 連莊 conversion instead.  This is a real control: the streak is the
     single quantity that differs between rows.

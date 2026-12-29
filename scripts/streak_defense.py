@@ -1,6 +1,4 @@
-"""Measure seat-relative defense against a (streaking) dealer.
-
-The dealer (seat 0) plays attack and pushes; seats 1-3 all play cautious, so any
+"""The dealer (seat 0) plays attack and pushes; seats 1-3 all play cautious, so any
 difference between them comes purely from their turn-order position relative to
 the dealer:
 
@@ -39,7 +37,6 @@ DEFENDERS = {"cautious", "ev_aware"}
 
 @contextlib.contextmanager
 def dealer_awareness(enabled: bool):
-    """Temporarily zero the defensive dealer premium when disabled."""
     saved = (ev.OPPONENT_DEALER_TAI, ev.OPPONENT_STREAK_TAI_PER_WIN, selfplay.CAUTIOUS_DEALER_BONUS)
     if not enabled:
         ev.OPPONENT_DEALER_TAI = 0

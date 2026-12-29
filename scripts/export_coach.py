@@ -3,7 +3,7 @@
 SOURCE holds one folder per coach with six expressions in `kimono/` and the
 full-canvas animation layers in `layers-kimono/`. Every layer is cropped to what
 it paints, because a full canvas per layer costs a phone about 75 MB of decoded
-pixels. The crop boxes and pivots go to js/coach-layers.js. Needs ffmpeg.
+pixels. Needs ffmpeg.
 """
 
 import json

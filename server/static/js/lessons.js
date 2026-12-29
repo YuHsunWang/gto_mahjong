@@ -1,4 +1,3 @@
-// 教學 — hand-written explanations from the shared lesson catalog.
 // Efficiency lessons use /api/ukeire inline; danger lessons show public rivers
 // and are checked against production grading offline.
 

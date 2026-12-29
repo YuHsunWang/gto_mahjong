@@ -10,6 +10,7 @@ from server import api
 from taimahjong import quiz
 from taimahjong.analysis import AnalysisContext, CalibrationContext, CalibrationProvider
 from taimahjong.config import DEFAULT_GAME_CONFIG
+from taimahjong.drill_bank import DrillQuestion
 from taimahjong.trainer import TrainerDecision
 
 
@@ -49,7 +50,6 @@ QUIZ_DIRECTION_SEEDS = 8
 
 
 def _seed_averaged_quiz_chosen(monkeypatch, position, tile, analysis):
-    """Mean (risk_ev, net_ev) of the quiz's own chosen-discard estimate over seeds."""
     original = quiz._evaluation_seed
     risk, net = [], []
     for offset in range(QUIZ_DIRECTION_SEEDS):
@@ -91,14 +91,14 @@ def test_extreme_calibration_moves_stateless_quiz_and_trainer_risk_together(monk
     active = [low_context]
     monkeypatch.setattr(api, "_calibration_context", lambda: active[0].calibration)
 
-    # A real trainer decision supplies one fixed observable position to both
-    # quiz grading and the trainer session path.
     low_state = api.trainer_new(api.TrainerNewRequest(seed=1, scheme="3-1"))
     low_session = api._SESSIONS[low_state["session_id"]]
     assert isinstance(low_session.current, TrainerDecision)
     position = low_session.current.position
     tile = next(index for index, count in enumerate(position.hand) if count)
-    monkeypatch.setattr(api, "_quiz_position", lambda seed, analysis: position)
+    monkeypatch.setattr(
+        api, "_drill_question", lambda mode, seed: (1, DrillQuestion(1, 0, ""), position),
+    )
 
     low_quiz = api.quiz_grade(api.GradeRequest(seed=1, tile=tile, scheme="3-1"))
     low_trainer = api.trainer_act(
@@ -212,7 +212,9 @@ def test_missing_table_falls_back_consistently_and_responses_say_so(tmp_path, mo
             step=trainer["step"], action="discard", tile=tile,
         ),
     )
-    monkeypatch.setattr(api, "_quiz_position", lambda seed, analysis: position)
+    monkeypatch.setattr(
+        api, "_drill_question", lambda mode, seed: (1, DrillQuestion(1, 0, ""), position),
+    )
     quiz_response = api.quiz_grade(api.GradeRequest(seed=1, tile=tile))
     stateless = api.ev_rank_endpoint(api.EvRankRequest(
         hand="123m123p123s11122233z", river="9m", turns=1, sims=1,

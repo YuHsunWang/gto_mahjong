@@ -1,5 +1,3 @@
-"""Cross-validate the optimized decomposition against exchange search."""
-
 import random
 
 import pytest
@@ -22,7 +20,6 @@ def _random_meld(rng):
 
 
 def _winning_concealed_hand(rng, declared_melds):
-    """Make a legal concealed part of a regular winning hand."""
     remaining_melds = 5 - declared_melds
     while True:
         counts = [0] * 34

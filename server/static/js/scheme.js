@@ -1,5 +1,5 @@
-// 底/台 payout scheme selector. The engine recomputes EV under the chosen
-// scheme, so switching can change the recommended play (the teaching point).
+// The engine recomputes EV under the chosen 底/台 scheme, so switching can
+// change the recommended play (the teaching point).
 // Persisted in localStorage; default 底3台1 (the house default the engine uses).
 
 const KEY = 'mj-scheme';
@@ -19,13 +19,12 @@ export function setScheme(key) {
   if (SCHEMES[key]) localStorage.setItem(KEY, key);
 }
 
-// Spread into a grade/act/ev-rank request body.
 export function schemeParams(key = null) {
   const scheme = (key && SCHEMES[key]) || currentScheme();
   return { scheme: scheme.key };
 }
 
-// A small segmented control. `onChange(newKey)` fires only on an actual switch.
+// `onChange(newKey)` fires only on an actual switch.
 export function schemeToggle(onChange) {
   const wrap = document.createElement('div');
   wrap.className = 'scheme-toggle';
