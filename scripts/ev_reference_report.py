@@ -50,8 +50,11 @@ at most 1e-9. The tests also score these hands independently.
 |---|---|---|---|---:|---|""")
     for case, rules in small_wall_cases():
         rows = compare_small_wall(case, rules)
-        paid = [row for row in rows if any(row.exact) or any(row.engine)]
-        for row in paid:
+        # A zero payment can still hide a wrong actor EV, so only rows that pass
+        # are folded into the summary line.
+        shown = [row for row in rows if any(row.exact) or any(row.engine) or row.difference > 1e-9]
+        rest = [row for row in rows if row not in shown]
+        for row in shown:
             tile = row.evaluation.discard
             label = f"{tile % 9 + 1}{SUITS[tile // 9]}"
             exact = ", ".join(map(str, row.exact))
@@ -59,7 +62,9 @@ at most 1e-9. The tests also score these hands independently.
             passed = "yes" if row.difference <= 1e-9 else "no"
             print(f"| {case.name} | {label} | ({exact}) | ({engine}) "
                   f"| {row.difference:g} | {passed} |")
-        print(f"| {case.name} | {len(rows) - len(paid)} others | (0, 0, 0, 0) | (0, 0, 0, 0) | 0 | yes |")
+        if rest:
+            worst = max(row.difference for row in rest)
+            print(f"| {case.name} | {len(rest)} others | (0, 0, 0, 0) | (0, 0, 0, 0) | {worst:g} | yes |")
     print("""
 ## Calibrated deal-in paths
 
