@@ -1,6 +1,4 @@
-"""Structural invariants for the empirical game's own 416-case corpus.
-
-These pin the corpus's shape, not any conclusion drawn from it: the
+"""These pin the corpus's shape, not any conclusion drawn from it: the
 conclusions stay pinned to the 26-case acceptance corpus in
 ``tests/test_empirical_game.py``, which is deliberately not built from this
 module.  What can silently rot here is the balance -- a corpus that drifted

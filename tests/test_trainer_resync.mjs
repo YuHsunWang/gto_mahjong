@@ -224,13 +224,46 @@ test('a discard offer names each call by what it does, 大明槓 included', asyn
   assert.deepEqual(names.slice(0, 3), ['大明槓', '碰', '吃']);
 });
 
+const kongOffer = { ...before, type: 'call', offered_tile: 0, discarder: 1, options: [
+  { kind: 'kong', meld: [0, 0, 0, 0], consumed: [0, 0, 0] },
+  { kind: 'pon', meld: [0, 0, 0], consumed: [0, 0] },
+] };
+
+test('an ungraded 大明槓 goes straight on and adds nothing to the record', async () => {
+  const { root } = setup([
+    { status: 200, body: payload(1, kongOffer) },
+    { status: 200, body: payload(2, before, { feedback: null }) },
+  ]);
+  await settle();
+  root.querySelectorAll('.call-btn')[0].click();
+  await settle();
+  assert.equal(root.querySelector('.current-decision'), null);
+  assert.doesNotMatch(root.textContent, /差不多/);
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(summary('trainer', '3-1').decisions, 0);
+});
+
+test('a 大明槓 that was offered but not taken has no row in the grade', async () => {
+  const passed = { kind: 'call', choice: null, verdict: 'best', ev_delta: 0, ev_loss: 0, best_index: null,
+    pass_ev: 1, option_evs: [null, 0.5], ranking_state: 'clear', indistinguishable_indices: [] };
+  const { root } = setup([
+    { status: 200, body: payload(1, kongOffer) },
+    { status: 200, body: payload(2, before, { feedback: passed }) },
+  ]);
+  await settle();
+  root.querySelectorAll('.call-btn')[2].click();
+  await settle();
+  const list = root.querySelector('.option-list').textContent;
+  assert.match(list, /碰/);
+  assert.doesNotMatch(list, /大明槓/);
+});
+
 test('the average loss per hand leaves out a hand that was never finished', async () => {
   const lossy = { ...grade, verdict: 'mistake', ev_loss: 2 };
   const { root } = setup([
     { status: 200, body: payload(1, before) },
     { status: 200, body: payload(2, outcome, { feedback: lossy, scorecard: { decisions: 1 } }) },
   ]);
-  // Decisions of an earlier hand the player walked away from.
   const { record, summary } = await import('../server/static/js/stats.js');
   record('trainer', { ...lossy, ev_loss: 9 }, '3-1');
   await settle(); discard(root); await settle();

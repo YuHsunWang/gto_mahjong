@@ -4,7 +4,8 @@ Run: PYTHONPATH=. python tests/check_win_choice_browser.py
 Seed 42 reaches a ron on the dealer's 7th choice with the discards below. The
 sessions are advanced in-process (grading every discard over HTTP takes
 minutes), then the page resumes each one at the ron choice. Seed 46 reaches an
-offered 大明槓 the same way: the widest rows the review rail has to hold.
+offered 大明槓 the same way: a taken one stops for a grade, with the widest rows
+the review rail has to hold, only when it is settled; one not taken has no row.
 """
 
 import threading
@@ -15,7 +16,7 @@ from playwright.sync_api import sync_playwright
 
 from scripts.check_phone_layout import ROOT
 from server import api
-from taimahjong import quiz
+from taimahjong import quiz, trainer
 from taimahjong.analysis import AnalysisContext
 from taimahjong.trainer import TrainerCallDecision, TrainerDecision, TrainerWinDecision, play_trainer
 
@@ -44,7 +45,6 @@ def store_kong_session(session_id):
     api._store_session(session_id, api._TrainerSession(KONG_SEED, 0, 0, generator, item, AnalysisContext()))
 
 
-# Rows whose own text or tiles reach past their inner edge, or past the rail.
 ROW_PROBLEMS = """() => {
   const rail = document.querySelector('.review-rail').getBoundingClientRect();
   return [...document.querySelectorAll('.review-rail .option-row')].flatMap((row) => {
@@ -55,10 +55,12 @@ ROW_PROBLEMS = """() => {
 }"""
 
 
-def check_kong_rows(browser, url):
-    # Only the rows' width is checked, and a full 大明槓 grade takes minutes.
-    quiz.EV_SIMS = quiz.REFINE_SIMS = quiz.ESCALATE_SIMS = 2
-    session_id = "kong-rows"
+def check_kong(browser, url, answer, kong_ev=None):
+    # Only the page's behaviour is checked: the budgets are cut and the kong's
+    # value is given, far below every other answer or, at None, unsettled.
+    quiz.EV_SIMS = quiz.REFINE_SIMS = quiz.ESCALATE_SIMS = trainer.OPEN_KONG_OTHER_SIMS = 2
+    trainer._open_kong_estimate = lambda *_args: (0.0, 1e6) if kong_ev is None else (kong_ev, 0.0)
+    session_id = f"kong-{answer}-{kong_ev}"
     store_kong_session(session_id)
     page = browser.new_page(viewport={"width": 844, "height": 390})
     try:
@@ -67,15 +69,23 @@ def check_kong_rows(browser, url):
         page.goto(url + "/#/trainer")
         page.reload()
         page.locator(".callbar").wait_for(timeout=60000)
-        page.get_by_role("button", name="過", exact=True).click()
-        page.locator(".review-rail .option-row").first.wait_for(timeout=180000)
-        assert "大明槓" in page.locator(".review-rail .option-list").inner_text()
+        page.locator(".callbar .call-btn", has_text=answer).click()
+        if answer == "大明槓" and kong_ev is None:
+            page.locator(".callbar").wait_for(state="detached", timeout=60000)
+            page.locator(".hand-hint, .callbar, .outcome").first.wait_for(timeout=60000)
+            assert page.get_by_role("button", name="下一手 ▶").count() == 0, "an unsettled 大明槓 stopped the game"
+            assert page.locator(".ranking-banner").count() == 0
+            print("大明槓 unsettled: PASS (goes straight on)", flush=True)
+            return
+        page.locator(".review-rail .option-row").first.wait_for(timeout=60000)
+        rows = page.locator(".review-rail .option-list").inner_text()
+        assert ("大明槓" in rows) == (answer == "大明槓"), rows
         for width, height in PHONES:
             page.set_viewport_size({"width": width, "height": height})
             problems = page.evaluate(ROW_PROBLEMS)
-            page.screenshot(path=str(SHOTS / f"kong-rows-{width}.png"))
+            page.screenshot(path=str(SHOTS / f"kong-rows-{'taken' if answer == '大明槓' else 'passed'}-{width}.png"))
             assert not problems, (width, height, problems)
-        print("大明槓 rows: PASS (inside the review rail on phones)", flush=True)
+        print(f"{answer} on a 大明槓 offer: PASS (graded, rows inside the rail on phones)", flush=True)
     finally:
         page.close()
 
@@ -161,7 +171,9 @@ def main():
                     for width, height in VIEWPORTS:
                         check(browser, f"http://127.0.0.1:{PORT}", take, width, height)
                 check_leave(browser, f"http://127.0.0.1:{PORT}")
-                check_kong_rows(browser, f"http://127.0.0.1:{PORT}")
+                check_kong(browser, f"http://127.0.0.1:{PORT}", "過")
+                check_kong(browser, f"http://127.0.0.1:{PORT}", "大明槓", kong_ev=-50.0)
+                check_kong(browser, f"http://127.0.0.1:{PORT}", "大明槓")
             finally:
                 browser.close()
         print("Win choice: PASS (胡 and 過 at desktop and phone landscape)", flush=True)

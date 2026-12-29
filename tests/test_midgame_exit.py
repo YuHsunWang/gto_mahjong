@@ -1,5 +1,3 @@
-"""Exit decisions: actor isolation, public features, sampling and paired worlds."""
-
 from collections import Counter
 from copy import deepcopy
 import csv

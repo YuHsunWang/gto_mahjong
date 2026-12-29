@@ -9,7 +9,6 @@ from .shanten import _validate_hand
 
 @lru_cache(maxsize=None)
 def _is_complete(counts: tuple[int, ...], melds_declared: int) -> bool:
-    """Memoized recursive checker for 5-meld-plus-pair hands."""
     needed_melds = 5 - melds_declared
 
     @lru_cache(maxsize=None)
@@ -52,7 +51,6 @@ def _is_tenpai(counts: tuple[int, ...], melds_declared: int) -> bool:
 
 
 def _exchange_neighbors(counts: tuple[int, ...]):
-    """Generate unique hands reachable with exactly one tile exchange."""
     for removed, amount in enumerate(counts):
         if not amount:
             continue
@@ -66,9 +64,7 @@ def _exchange_neighbors(counts: tuple[int, ...]):
 
 
 def bruteforce_shanten(counts: tuple[int, ...] | list[int], melds_declared: int = 0) -> int:
-    """Return exact shanten by breadth-first search over tile exchanges.
-
-    The searched target is a win for an after-draw hand and tenpai for a
+    """The searched target is a win for an after-draw hand and tenpai for a
     between-turn hand.  Search depth is finite because every target has the
     same concealed tile count as the input.
     """

@@ -1,6 +1,4 @@
-"""Whole-hand continuations with public-information discard strategies.
-
-All strategies share selfplay's strict shanten-improving pon/chi selection,
+"""All strategies share selfplay's strict shanten-improving pon/chi selection,
 pon priority and next-seat chi, and shanten-safe concealed/added kongs (the
 corpus setting). Declarations and forced discards follow the engine unchanged.
 Payoffs use its default 3-base/1-tai settlement, in tai-equivalent units.
@@ -46,9 +44,7 @@ def choose_discard(observation: DecisionSnapshot, strategy: str) -> tuple[int, b
 
 
 def discard_risks(observation: DecisionSnapshot) -> tuple[tuple[float, int, int], ...]:
-    """(Worst expected danger, efficiency order, tile) for every legal discard.
-
-    Shared with feature extraction so its scores are exactly fold's scores.
+    """Shared with feature extraction so its scores are exactly fold's scores.
     """
     analyses = _cached_analysis(observation.hand, len(observation.melds) + len(observation.kongs), observation.public_counts)
     opponents = [(opponent, tenpai_score(opponent).score) for _, opponent in observation.opponents]
@@ -65,7 +61,6 @@ def discard_risks(observation: DecisionSnapshot) -> tuple[tuple[float, int, int]
 
 
 def profiles(base: str = BASE_PROFILE[0]) -> tuple[tuple[str, ...], ...]:
-    """The symmetric base profile, then each role alone switched to every other strategy."""
     if base not in STRATEGIES:
         raise ValueError(f"unknown strategy: {base}")
     result = [(base,) * 4]

@@ -1,5 +1,3 @@
-"""Whole-hand continuation invariants, information boundaries, and pairing."""
-
 from copy import deepcopy
 from dataclasses import replace
 import hashlib

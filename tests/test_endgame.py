@@ -1,5 +1,3 @@
-"""Filter and tagging coverage for the endgame drill questions."""
-
 from taimahjong import endgame
 from taimahjong.ev import EVRankEntry
 from taimahjong.quiz import QuizOpponent, QuizPosition

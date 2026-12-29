@@ -70,7 +70,7 @@ def test_held_tiles_require_strictly_post_declaration_evidence(river, expected, 
     visible = visible_for(views)
     assert sum(hand) == 17
     assert all(h + v <= 4 for h, v in zip(hand, visible))
-    assert hand[0] and hand[8] and hand[17]  # actually hold pre/at/post tiles
+    assert hand[0] and hand[8] and hand[17]
     rows = ev.ev_rank(hand, views, visible, turns=0, sims=1, seed=17)
     fold = next(row for row in rows if row.is_fold)
     assert fold.action_plan is not None

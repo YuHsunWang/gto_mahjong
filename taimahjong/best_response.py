@@ -1,6 +1,4 @@
-"""Information-set best response and exploitability for the shallow endgame.
-
-This module answers one narrow question: in the same at-most-four-tile-wall,
+"""This module answers one narrow question: in the same at-most-four-tile-wall,
 no-call subgame that :mod:`taimahjong.reference_ev` already settles exactly,
 how much value does the production rollout policy leave on the table against a
 best response that is restricted to the acting seat's information?
@@ -113,7 +111,6 @@ class ActorObservation:
         hand: tuple[int, ...] | None = None,
         observed: tuple[tuple[int, int], ...] = (),
     ) -> tuple[int, ...]:
-        """Unseen copies of every tile, from the acting seat's point of view."""
         held = self.hand if hand is None else hand
         counts = [
             4 - held[tile] - self.visible[tile]
@@ -127,9 +124,7 @@ class ActorObservation:
 
 
 def observation_for(case: ReferenceCase) -> ActorObservation:
-    """Project a reference case onto what its acting seat can actually see.
-
-    This mirrors the view ``reference_ev.compare_reference_corpus`` hands to
+    """This mirrors the view ``reference_ev.compare_reference_corpus`` hands to
     ``ev_rank`` so the sampled worlds share production's belief model.
     """
     state = case.state
@@ -164,8 +159,6 @@ def observation_for(case: ReferenceCase) -> ActorObservation:
 
 @dataclass(frozen=True)
 class ProductionRankChoice:
-    """Production's root choice paired with its own continuation rule."""
-
     discard: int
     continuation: DiscardPolicy
     is_fold: bool
@@ -185,9 +178,7 @@ def production_rank_policy(
     seed: int,
     calibration: Calibration | None = None,
 ) -> ProductionRankChoice:
-    """Return production's root discard and that branch's continuation.
-
-    Production ranks push lines and one separately priced fold line, then
+    """Production ranks push lines and one separately priced fold line, then
     chooses between all of them by net EV.  Reusing only its hand-based rollout
     rule here would remove that root fold choice and measure a policy production
     never actually plays.  The rank is built from the actor's observation only;
@@ -251,9 +242,7 @@ def sample_worlds(
     *,
     calibration: Calibration | None = None,
 ) -> tuple[ReferenceState, ...]:
-    """Draw worlds consistent with ``observation`` from production's belief.
-
-    Worlds whose opponents are dealt an already-complete hand are rejected and
+    """Worlds whose opponents are dealt an already-complete hand are rejected and
     redrawn: such a seat would have won before this decision, so the state is
     not reachable.
 
@@ -316,9 +305,7 @@ def _analyse_opening(
     discard: int,
     rules: RulesConfig,
 ) -> tuple[Fraction, Contributions]:
-    """Enumerate one world exactly, split by the actor's later decision.
-
-    Returns the value that does not depend on the actor's second action, plus
+    """Returns the value that does not depend on the actor's second action, plus
     the value routed through each (information set, action) pair.  Every
     enumerated path passes through at most one actor decision, which is what
     makes this split exact; a deeper wall would break it and raises instead.
@@ -356,9 +343,7 @@ def _analyse_opening(
         sink: dict[int, Fraction] | None,
         action: int | None,
     ) -> None:
-        """Walk one subtree.
-
-        ``sink``/``action`` are set once the path has passed through an actor
+        """``sink``/``action`` are set once the path has passed through an actor
         decision: everything below then accrues to that (info set, action)
         pair rather than to ``base``.
         """
@@ -506,9 +491,7 @@ def _production_action(
     key: InfoKey,
     policy: DiscardPolicy = _production_discard_policy,
 ) -> int:
-    """What the measured rollout policy plays at one actor information set.
-
-    ``policy`` defaults to production's, which is what the reported number
+    """``policy`` defaults to production's, which is what the reported number
     measures.  Substituting another policy measures that one against the same
     fixed environment: the opponents in :func:`_analyse_opening` keep playing
     production's rule either way, so the two numbers stay comparable.
@@ -521,9 +504,7 @@ def _production_action(
 
 @dataclass(frozen=True)
 class ExploitabilityResult:
-    """One case's measured gap between best response and measured policy.
-
-    ``holdout_exploitability`` may be negative.  It compares two estimators on
+    """``holdout_exploitability`` may be negative.  It compares two estimators on
     worlds that did not choose the best-response opening, so the in-sample gap
     remains the non-negative information-leakage sentinel.
     """
@@ -554,9 +535,7 @@ def _plan_value(
     contributions: Contributions,
     plan: dict[InfoKey, int],
 ) -> Fraction:
-    """Value routed through actor decisions when ``plan`` is followed.
-
-    Every action set is a function of the key's own hand, so a solved plan is
+    """Every action set is a function of the key's own hand, so a solved plan is
     playable in any world that reaches the key; a KeyError here means the plan
     and the keys disagree, which is a bug rather than a state to tolerate.
     """
@@ -574,7 +553,6 @@ def _greedy_plan(contributions: Contributions) -> dict[InfoKey, int]:
 
 
 def _merge(analyses: list[tuple[Fraction, Contributions]]) -> tuple[Fraction, Contributions, int]:
-    """Pool one opening discard's per-world contributions by information set."""
     merged: Contributions = {}
     reached: dict[InfoKey, int] = {}
     total_base = Fraction(0)
@@ -602,9 +580,7 @@ def exploitability(
     holdout: bool = False,
     calibration: Calibration | None = None,
 ) -> ExploitabilityResult:
-    """Measure how much the measured policy leaves on the table in ``case``.
-
-    By default the measured policy is production's rollout policy, restricted
+    """By default the measured policy is production's rollout policy, restricted
     to the acting seat's information exactly as the best response is.  Passing
     ``measured_opening`` substitutes another root choice.  An optional
     ``measured_plan`` substitutes its covered continuation information sets,
@@ -688,9 +664,7 @@ def exploitability(
         raise ValueError("measured opening discard is not in the acting hand")
 
     def measured_action(key: InfoKey) -> int:
-        """The measured policy's action at one actor information set.
-
-        An injected plan describes a deviation only at the information sets it
+        """An injected plan describes a deviation only at the information sets it
         covers -- those reachable after its own opening discard.  The best
         response also explores other openings, and off that path the measured
         policy is production's, so an uncovered key falls back rather than

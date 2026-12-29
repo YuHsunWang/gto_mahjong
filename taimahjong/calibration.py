@@ -1,5 +1,3 @@
-"""Empirical calibration tables produced by :mod:`taimahjong.selfplay`."""
-
 from __future__ import annotations
 
 import json
@@ -64,9 +62,7 @@ def add_observation(
     danger_edges: tuple[float, ...] = DANGER_EDGES,
     danger_buckets: tuple[str, ...] = DANGER_BUCKETS,
 ) -> None:
-    """Add one simulator discard event to mergeable raw counts.
-
-    Danger exposure is measured against each live opponent separately.  A ron
+    """Danger exposure is measured against each live opponent separately.  A ron
     credits only the actual winner's row, so the numerator and denominator
     use the same opponent-specific score.  The scalar fallback retains
     compatibility with pre-M8 in-memory events only; those data must not be
@@ -142,7 +138,6 @@ def merge_counts(
 
 
 def _isotonic_probabilities(cells: list[dict]) -> list[float | None]:
-    """Jeffreys-smoothed PAV calibration for ordered danger bins."""
     blocks: list[dict] = []
     for index, cell in enumerate(cells):
         observations = cell["observations"]
@@ -335,7 +330,6 @@ class Calibration:
 
 
 def format_report(document: dict) -> str:
-    """Return a compact human-readable report for the CLI."""
     calibration = Calibration(document)
     tables = calibration.tables
     lines = ["P(tenpai | melds, turn bucket, tsumogiri run bucket)", "melds  turn  run  probability  observations"]

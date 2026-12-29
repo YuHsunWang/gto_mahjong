@@ -17,7 +17,6 @@ globalThis.document = {
 };
 const { tileProse } = await import('../server/static/js/tiles.js');
 
-// A drawn tile becomes its name in brackets; words stay as they are.
 const read = (text) => tileProse(text).map((part) => (typeof part === 'string' ? part : `[${part.title}]`)).join('');
 
 test('every way a tile is named in prose is drawn', () => {

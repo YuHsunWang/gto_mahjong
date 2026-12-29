@@ -124,8 +124,8 @@ def test_real_declared_opponent_exact_event_seat_cutoff_and_negative_matrix():
         replace(o, declared_at=1) if o.seat == 0 else o for o in at.position.opponents))
     late = evidence_payload(replace(source, events=late_events), late_position)
     assert late['complete'] is True
-    assert candidate(late, 0, 7)['status'] == 'indeterminate'  # before declaration
-    assert candidate(late, 0, 3)['status'] == 'indeterminate'  # at declaration
+    assert candidate(late, 0, 7)['status'] == 'indeterminate'
+    assert candidate(late, 0, 3)['status'] == 'indeterminate'
     bad_sources = [
         None, {'complete': True, 'events': source.events},
         replace(source, complete=False), replace(source, scope=''),

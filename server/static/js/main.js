@@ -1,4 +1,4 @@
-// Hash router + mode home (W3). Screens own the #app root and re-render it.
+// Screens own the #app root and re-render it.
 
 import { drillScreen } from './quiz.js';
 import { attackDefenseScreen } from './attack-defense.js';

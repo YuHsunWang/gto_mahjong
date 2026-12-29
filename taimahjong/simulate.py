@@ -1,5 +1,3 @@
-"""Monte Carlo self-draw simulation for Taiwanese mahjong hands."""
-
 from __future__ import annotations
 
 import random
@@ -15,8 +13,6 @@ from .ukeire import ukeire
 
 @dataclass(frozen=True)
 class SimResult:
-    """Cumulative tenpai and self-draw win probabilities from a simulation."""
-
     sims: int
     turns: int
     tenpai_by_turn: list[float]
@@ -27,8 +23,6 @@ class SimResult:
 
 @dataclass(frozen=True)
 class WinningTrial:
-    """One self-draw win observed by :func:`winning_trials`."""
-
     hand: tuple[int, ...]
     winning_tile: int
     turn: int
@@ -37,8 +31,6 @@ class WinningTrial:
 
 @dataclass(frozen=True)
 class TrialTrace:
-    """One complete draw stream under a deterministic discard policy."""
-
     trial: int
     win: WinningTrial | None
 
@@ -68,9 +60,7 @@ def _greedy_discard(
     scheme: ScoringScheme | None = None,
     tai_estimator: TaiEstimator | None = None,
 ) -> tuple[int, int]:
-    """Return the M2 first choice, optionally weighting winning tiles by value.
-
-    The remaining-count tuple is part of the cache key.  It preserves the
+    """The remaining-count tuple is part of the cache key.  It preserves the
     common-random-number draw stream while preventing a later policy decision
     from treating an earlier own discard as drawable again.
 
@@ -154,7 +144,6 @@ def _rollout(
     discard_policy: DiscardPolicy | None = None,
     scheme: ScoringScheme | None = None,
 ) -> _RolloutResult:
-    """Run the single shared greedy rollout used by both public summaries."""
     _validate_positive_int(turns, "turns")
     _validate_positive_int(sims, "sims")
     hand = validate_counts(counts)
@@ -230,9 +219,7 @@ def win_probability(
     seed: int | None = None,
     scheme: ScoringScheme | None = None,
 ) -> SimResult:
-    """Estimate cumulative tenpai and self-draw win chances over ``turns`` draws.
-
-    A starting tenpai hand is counted in the turn-one tenpai total, so the
+    """A starting tenpai hand is counted in the turn-one tenpai total, so the
     returned curves have exactly one entry for each simulated draw.
     """
     rollout = _rollout(
@@ -267,9 +254,7 @@ def winning_trials(
     seed: int | None = None,
     scheme: ScoringScheme | None = None,
 ) -> tuple[WinningTrial, ...]:
-    """Return final winning hands and draw turns for deterministic trials.
-
-    This is a view of the exact shared rollout used by
+    """This is a view of the exact shared rollout used by
     :func:`win_probability`; a discarded tile is not returned to the wall.
     """
     return _rollout(
@@ -287,9 +272,7 @@ def policy_trials(
     discard_policy: DiscardPolicy | None = None,
     scheme: ScoringScheme | None = None,
 ) -> tuple[TrialTrace, ...]:
-    """Return every trial trace under one deterministic policy.
-
-    Passing the same ``seed`` to different policies preserves the same shuffled
+    """Passing the same ``seed`` to different policies preserves the same shuffled
     draw streams (CRN); only the policy's discards differ.
     """
     return _rollout(

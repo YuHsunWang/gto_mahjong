@@ -1,5 +1,3 @@
-"""High-volume equivalence checks for the production shanten DP."""
-
 from itertools import product
 import random
 
@@ -32,7 +30,6 @@ def _random_winning_hand(rng, melds_declared):
 
 
 def test_production_matches_bruteforce_for_50000_seeded_hands():
-    """Cover every declared-meld count and both production hand sizes."""
     rng = random.Random(20260806)
     for case in range(50_000):
         melds_declared = case % 5
@@ -47,11 +44,9 @@ def test_production_matches_bruteforce_for_50000_seeded_hands():
 
 
 def test_production_matches_bruteforce_for_all_live_single_suit_shapes():
-    """Exhaust all legal one-suit shapes whose tiles still have a live copy.
-
-    Counts stop at three because the legacy shanten definition intentionally
+    """Counts stop at three because the legacy shanten definition intentionally
     ignores tile exhaustion, while the exchange oracle cannot draw a fifth
-    copy.  Every 16/17-tile legal size for declared meld counts 0..4 is covered.
+    copy.
     """
     declared_by_size = {
         size: melds_declared

@@ -1,5 +1,3 @@
-"""Regression coverage for common-random-number EV comparisons."""
-
 import pytest
 
 from taimahjong.ev import ev_rank

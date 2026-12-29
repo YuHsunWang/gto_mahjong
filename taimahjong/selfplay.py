@@ -1,7 +1,5 @@
-"""Four-player, 136-tile Taiwanese-mahjong self-play simulator.
-
-This deliberately models ordinary tiles only: 136 tiles, no flowers, no
-kang, no temporary ``guo shui`` rule, and no flower replacement.
+"""This deliberately models ordinary tiles only: 136 tiles, no flowers, no
+temporary ``guo shui`` rule, and no flower replacement.
 """
 
 from __future__ import annotations
@@ -145,10 +143,10 @@ class GameResult:
     value_units: int = 0
     dealer_streak: int = 0
     dealer_premium: int = 0  # units added to the dealer's leg for a non-dealer winner
-    kongs: tuple[KongLike, ...] = ()  # the winner's declared kongs
+    kongs: tuple[KongLike, ...] = ()
     kong_bloom: bool = False  # win on a kong's self-drawn replacement (槓上開花)
     robbed_kong: bool = False  # win by robbing an added kong (搶槓)
-    kong_log: tuple[tuple[int, int, bool], ...] = ()  # every declared kong: (seat, tile, concealed)
+    kong_log: tuple[tuple[int, int, bool], ...] = ()
 
     def summary(self) -> tuple:
         return (
@@ -160,8 +158,6 @@ class GameResult:
 
 @dataclass(frozen=True)
 class HeadToHeadResult:
-    """Point-accounted ev_aware versus attack comparison over paired seats."""
-
     games: int
     seed_start: int
     ev_aware_mean: float
@@ -174,9 +170,7 @@ class HeadToHeadResult:
 
 @dataclass(frozen=True)
 class DecisionSnapshot:
-    """A player's observable table state before a discard, after drawing/calling.
-
-    The snapshot deliberately carries no opponent concealed hands.  It is an
+    """The snapshot deliberately carries no opponent concealed hands.  It is an
     additive hook for teaching or diagnostics; ordinary self-play behavior is
     unchanged when no hook is supplied.
     """
@@ -196,9 +190,7 @@ class DecisionSnapshot:
 
 @dataclass
 class GameState:
-    """True engine state at a non-winning, pre-discard decision.
-
-    ``state_hook`` receives borrowed containers; copy before retaining them.
+    """``state_hook`` receives borrowed containers; copy before retaining them.
     This is an engine/checkpoint interface, never a policy observation.
     Dealer seat is fixed at DEALER_SEAT by this engine.
     """
@@ -260,7 +252,6 @@ def _view(player: Player, seat: int) -> OpponentView:
 
 
 def _decision_snapshot(player_index: int, drawn_tile: int | None, players: list[Player], wall_remaining: int = 0) -> DecisionSnapshot:
-    """Copy the public table view available before ``player_index`` discards."""
     player = players[player_index]
     return DecisionSnapshot(
         seat=player_index,
@@ -293,9 +284,7 @@ def _kong_worsens_shanten(player: Player, tile: int, concealed: bool) -> bool:
 
 
 def _self_draw_kong_choice(player: Player, kong_policy: str) -> tuple[int, bool] | None:
-    """Pick one sound self-draw kong (tile, concealed) or None.
-
-    concealed 暗槓: four copies in hand. added 加槓: the just-held fourth copy of
+    """concealed 暗槓: four copies in hand. added 加槓: the just-held fourth copy of
     an existing pon. Both are only taken when they do not worsen shanten, so a
     bot never kongs itself away from tenpai. Lower tile index first for
     determinism. ``kong_policy`` "none" is handled by the caller.
@@ -327,7 +316,7 @@ def _declare_kong(
         for index, meld in enumerate(player.melds):
             if meld_tiles(meld) == pon:
                 source = meld if isinstance(meld, DeclaredMeld) else None
-                del player.melds[index]  # the pon becomes a kong
+                del player.melds[index]
                 break
         else:
             raise ValueError(f"{pon!r} is not in player melds")
@@ -633,9 +622,7 @@ def _choose_discard(
 
 
 def _cautious_dealer_weight(opponent: int, players: list[Player]) -> float:
-    """Inflate a threat's danger when it is the (streaking) dealer.
-
-    This is the cautious policy's own defense philosophy — distinct from
+    """This is the cautious policy's own defense philosophy — distinct from
     ev_aware's EV mechanism (which prices the dealer via opponent_value_estimate)
     — so the streak experiment can compare the two. Read live for monkeypatching.
     """
@@ -672,9 +659,7 @@ def _cached_score_hand(
     context: WinContext,
     kongs: tuple,
 ):
-    """Memoised :func:`score_hand` for settlement.
-
-    Integrating out the RON claims prices a settlement at every discard rather
+    """Integrating out the RON claims prices a settlement at every discard rather
     than once per trial, and the bounded hidden-world pool makes the same
     (hand, tile) pairs recur across trials.  ``score_hand`` is a pure function
     of these four arguments, so the cache changes cost only.
@@ -819,7 +804,6 @@ def _legal_call_options(
     tile: int,
     chi: bool,
 ) -> list[tuple[tuple[int, int], tuple[int, int, int]]]:
-    """Enumerate every rule-legal pon or chi using two concealed tiles."""
     options: list[tuple[tuple[int, int], tuple[int, int, int]]] = []
     if not chi:
         if player.hand[tile] >= 2:
@@ -853,7 +837,6 @@ def _policy_call_options(
 
 
 def _best_call(player: Player, tile: int, chi: bool) -> tuple[tuple[int, int], tuple[int, int, int]] | None:
-    """Select the bot's preferred call from its policy-filtered options."""
     options = _policy_call_options(player, tile, chi)
     if not options:
         return None
@@ -862,9 +845,7 @@ def _best_call(player: Player, tile: int, chi: bool) -> tuple[tuple[int, int], t
 
 
 def _seat_kong_policy(kong_policy: str | tuple[str, str, str, str], seat: int) -> str:
-    """Broadcast a single kong policy to every seat, or index a per-seat tuple.
-
-    A per-seat tuple lets an experiment enable kongs for one seat only and read
+    """A per-seat tuple lets an experiment enable kongs for one seat only and read
     that seat's marginal EV against otherwise identical opponents."""
     if isinstance(kong_policy, str):
         return kong_policy
@@ -885,9 +866,7 @@ def play_game(
     state_hook: Callable[[GameState], None] | None = None,
     discard_policy: Callable[[DecisionSnapshot], tuple[int, bool]] | None = None,
 ) -> GameResult:
-    """Play one deterministic-seeded game and retain every discard event in memory.
-
-    ``kong_policy`` gates kong declarations, either a single policy for all seats
+    """``kong_policy`` gates kong declarations, either a single policy for all seats
     or a per-seat 4-tuple: "none" never kongs (identical to the pre-kong engine);
     "concealed_added" takes shanten-safe 暗槓/加槓; "all" additionally takes 大明槓
     on a discard (which the house rule scores at 0 tai and denies 槓上開花 — the
@@ -920,7 +899,7 @@ def play_game(
     dead = [tiles.pop() for _ in range(FLOWERLESS_DEAD_WALL_TILES)]
     wall = tiles
     events: list[dict] = []
-    kong_log: list[tuple[int, int, bool]] = []  # (seat, tile, concealed) per declared kong
+    kong_log: list[tuple[int, int, bool]] = []
     any_call = False
     current = 0
     needs_draw = True
@@ -1223,9 +1202,7 @@ def head_to_head(
     config: GameConfig = DEFAULT_GAME_CONFIG,
     rules: RulesConfig = DEFAULT_RULES,
 ) -> HeadToHeadResult:
-    """Run alternating-seat ev_aware/attack games and summarize point EV.
-
-    Consecutive fixed seeds make a full comparison reproducible.  Even games
+    """Consecutive fixed seeds make a full comparison reproducible.  Even games
     alternate which policy owns dealer seat, cancelling this simulator's
     fixed-dealer-seat bias.
     """

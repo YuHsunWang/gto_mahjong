@@ -1,6 +1,4 @@
-"""Invariants for the shallow-endgame best response.
-
-The information-set restriction cannot be checked by reading the number: a
+"""The information-set restriction cannot be checked by reading the number: a
 plan that leaks hidden state reads *higher*, not wrong, so these tests pin the
 structural properties that leakage would break.
 """
@@ -177,9 +175,7 @@ def test_measuring_the_best_response_against_itself_yields_zero():
     gap exactly; any residue means the solver and the scorer disagree.
 
     Slow rather than fast only because it costs 9s of a 2.5-minute push
-    budget: it solves twice per case. The four structural checks that stay in
-    the fast batch cover non-negativity, the clairvoyant bound, the shape of
-    the information key, and the zero end of the scale.
+    budget: it solves twice per case.
     """
     for case in DEEP_CASES[:2]:
         solved = exploitability(case, sims=8, seed=1, mode="opening")
@@ -350,9 +346,7 @@ def test_a_tenpai_actor_that_tsumos_has_nothing_left_on_the_table(monkeypatch):
 
 @pytest.mark.slow
 def test_corpus_exploitability_at_a_reportable_budget():
-    """The headline measurement, at a budget worth quoting.
-
-    DEV-179 moved this band.  Locking declared opponents to tsumogiri is the
+    """DEV-179 moved this band.  Locking declared opponents to tsumogiri is the
     correct table rule, and it roughly doubled measured exploitability: the
     corpus mean went 0.620 -> 1.204 tai, past the old 1.2 ceiling.  The ceiling
     is raised to 1.5 rather than the measurement being explained away, because

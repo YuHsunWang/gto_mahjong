@@ -122,7 +122,7 @@ def test_public_payload_and_grading_ignore_hidden_tile_values():
 
 
 def test_public_table_preserves_every_river_meld_and_four_tile_kong():
-    original = case()  # Includes an opponent kong.
+    original = case()
     payload = api._attack_defense_payload(original)
     assert [p["seat"] for p in payload["opponents"]] == [(payload["seat"] + i) % 4 for i in (1, 2, 3)]
     actor = original.state.players[payload["seat"]]

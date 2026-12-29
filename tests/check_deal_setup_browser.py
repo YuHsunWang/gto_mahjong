@@ -8,8 +8,6 @@ sent and the winds the table shows. The number is good for one deal; the dealer
 stays. A failed deal offers a retry instead of an endless wait, and a hand that
 the server still has is resumed, never replaced. With browser storage blocked,
 開桌 still deals.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
 """
 
 import json

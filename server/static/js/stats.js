@@ -1,5 +1,3 @@
-// Client-side grade/outcome event history per mode and payout scheme.
-
 import { currentScheme } from './scheme.js';
 
 const KEY = 'mj-stats-v3';
@@ -73,8 +71,8 @@ function isUnranked(event) {
   return Boolean(event.r && event.r !== 'clear');
 }
 
-// Accepts the full grade payload. The legacy scalar form remains valid for old
-// callers, but cannot contribute a detailed quality category beyond best.
+// The legacy scalar form remains valid for old callers, but cannot
+// contribute a detailed quality category beyond best.
 export function record(mode, gradeOrVerdict, evLossOrScheme, explicitSchemeId = currentScheme().key) {
   const fullGrade = typeof gradeOrVerdict === 'object' && gradeOrVerdict !== null;
   const grade = fullGrade ? gradeOrVerdict : {
