@@ -1,5 +1,3 @@
-"""Immutable game-wide house configuration."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -64,8 +62,6 @@ CLAIM_PRIORITY = ("ron", "kong", "pon", "chi")
 
 @dataclass(frozen=True)
 class RulesConfig:
-    """Versioned Taiwanese house-rule choices used by game resolution."""
-
     rules_id: str = "taiwanese-nearest-v1"
     multi_ron: str = "nearest"
     claim_priority: tuple[str, ...] = CLAIM_PRIORITY

@@ -1,5 +1,3 @@
-"""Generate a deterministic fit/holdout self-play calibration document."""
-
 from __future__ import annotations
 
 import argparse

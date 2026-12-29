@@ -10,8 +10,6 @@ coach rail's option rows must match the badges tile for tile.
 
 The payout scheme is chosen before a drill starts and holds until the player
 leaves: a question set under one scheme must never be graded under another.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
 """
 
 import argparse
@@ -30,7 +28,7 @@ from taimahjong.scoring import DEFAULT_SCHEME, ScoringScheme
 
 VIEWPORTS = ((1280, 800), (844, 390), (740, 360), (667, 375))
 SCHEMES = {"3-1": DEFAULT_SCHEME, "5-2": ScoringScheme(5, 2)}
-# (seed, which evaluated discard to play, scheme). Seeds only pick the position;
+# Seeds only pick the position;
 # every expectation below is recomputed from the server's own grade payload.
 CASES = ((1, "leader", "3-1"), (1, "last", "3-1"), (3, "leader", "3-1"), (3, "last", "3-1"), (3, "leader", "5-2"))
 VERDICT_BANDS = {"best": "q-best", "good": "q-correct", "inaccuracy": "q-inaccuracy", "mistake": "q-wrong"}
@@ -208,7 +206,6 @@ def run_quiz_case(browser, url, seed, pick, scheme, shots):
 
 
 def run_trainer_case(browser, url, shots):
-    """整場 feeds the same badges from the act response's feedback."""
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     try:
         page = context.new_page()

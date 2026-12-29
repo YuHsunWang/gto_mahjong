@@ -1,5 +1,3 @@
-"""Command-line wiring for multi-opponent EV input."""
-
 import sys
 
 import pytest

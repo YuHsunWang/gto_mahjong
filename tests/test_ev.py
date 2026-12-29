@@ -1,5 +1,3 @@
-"""Known-answer tests for M5b tai-unit EV approximations."""
-
 from dataclasses import replace
 from math import comb
 from random import Random
@@ -232,7 +230,6 @@ def test_calibrated_rank_is_exact_with_and_without_settlement_cache(monkeypatch)
     cached = rank()
     assert cache.cache_info().hits > 0
     monkeypatch.setattr(rollout, "_cached_ron_settlement", cache.__wrapped__)
-    # Pin whole entries, including each trial's payment and ranking order.
     # A rounding tolerance would hide a key that loses settlement state.
     assert cached == rank()
 

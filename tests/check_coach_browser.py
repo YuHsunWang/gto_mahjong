@@ -76,7 +76,6 @@ LAYOUT = """() => {
   return issues;
 }"""
 
-# What the rail says, without the coach.
 SCORES = """() => {
   const rail = document.querySelector('.review-rail').cloneNode(true);
   rail.querySelectorAll('.coach-line, .coach-portrait').forEach(node => node.remove());

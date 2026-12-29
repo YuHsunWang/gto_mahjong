@@ -1,6 +1,4 @@
-"""Seeded teaching positions for probability-grounded discard practice.
-
-Only table information visible to the player is retained.  Hidden opponent
+"""Only table information visible to the player is retained.  Hidden opponent
 hands remain inside self-play and never become part of a :class:`QuizPosition`.
 """
 
@@ -38,7 +36,7 @@ from .shanten import shanten
 from .tiles import format_tiles, validate_counts
 
 
-# Position filter constants.  They are intentionally fixed so a seed alone
+# Position filter constants are intentionally fixed so a seed alone
 # reproduces both the selected position and its teaching verdict.
 SHANTEN_MAX = 2
 MIN_TURN = 5
@@ -89,12 +87,10 @@ EV_EFFECT_SIZE_MIN = 0.10
 
 
 def scaled_threshold(value: float, scheme: ScoringScheme = DEFAULT_SCHEME) -> float:
-    """Scale a default-scheme chip-unit threshold by the value of a one-tai win."""
     return value * (scheme.value(1) / DEFAULT_SCHEME.value(1))
 
 
 def verdict_for_delta(ev_delta: float, scheme: ScoringScheme = DEFAULT_SCHEME) -> str:
-    """Map an EV loss (best minus chosen, in chip units) to a teaching verdict."""
     if ev_delta <= 0.0:
         return "best"
     if ev_delta < scaled_threshold(GOOD_DELTA, scheme):
@@ -105,25 +101,21 @@ def verdict_for_delta(ev_delta: float, scheme: ScoringScheme = DEFAULT_SCHEME) -
 
 
 def threshold_gap(ev_delta: float, scheme: ScoringScheme = DEFAULT_SCHEME) -> float:
-    """Chip-unit distance from ``ev_delta`` to the nearest scheme-scaled boundary."""
     return min(abs(ev_delta - scaled_threshold(threshold, scheme)) for threshold in (0.0, GOOD_DELTA, 1.0))
 
 
 def should_escalate(ev_delta: float, shanten: int, scheme: ScoringScheme = DEFAULT_SCHEME) -> bool:
-    """Whether a boundary-hugging verdict is worth (and cheap enough for) the
-    higher ESCALATE_SIMS budget. Reads the gate constants live so tests can
+    """Reads the gate constants live so tests can
     monkeypatch them."""
     return shanten <= ESCALATE_MAX_SHANTEN and threshold_gap(ev_delta, scheme) < scaled_threshold(ESCALATE_MARGIN, scheme)
 
 
 @dataclass(frozen=True)
 class Verdict:
-    """The adaptive-budget grading outcome shared by discard and call grading."""
-
     verdict: str
     ev_delta: float
-    refined_sims: int  # budget the verdict was decided at (REFINE_SIMS or ESCALATE_SIMS)
-    marginal: bool  # final ev_delta still hugs a verdict boundary
+    refined_sims: int
+    marginal: bool
 
     @classmethod
     def exact_tie(cls, refined_sims: int) -> "Verdict":
@@ -145,9 +137,7 @@ def resolve_adaptive(
     shanten: int,
     scheme: ScoringScheme = DEFAULT_SCHEME,
 ) -> tuple[Verdict, _Payload]:
-    """Grade a best-minus-chosen ev_delta under the two-stage adaptive budget.
-
-    ``estimate(sims)`` returns ``(ev_delta, payload)`` for the best and chosen
+    """``estimate(sims)`` returns ``(ev_delta, payload)`` for the best and chosen
     candidates re-estimated at ``sims`` sims (sharing the CRN base seed); the
     payload from the budget that decided the verdict is handed back so the caller
     keeps the final-budget estimates without recomputing. Escalation to
@@ -203,8 +193,6 @@ class QuizOpponent:
 
 @dataclass(frozen=True)
 class QuizPosition:
-    """A reproducible post-draw decision view from one seat's perspective."""
-
     seed: int
     seat: int
     turn: int
@@ -263,8 +251,8 @@ class QuizGrade:
     ev_delta: float
     rank_position: int | None
     verdict: str
-    refined_sims: int = REFINE_SIMS  # budget the verdict was decided at (REFINE_SIMS or ESCALATE_SIMS)
-    marginal: bool = False  # final ev_delta still hugs a verdict boundary
+    refined_sims: int = REFINE_SIMS
+    marginal: bool = False
     top_gap: SampleMoments = SampleMoments()
     defense_policy: EVRankEntry | None = None
     scheme: ScoringScheme = DEFAULT_SCHEME
@@ -276,7 +264,6 @@ class QuizGrade:
 
     @property
     def ranking_state(self) -> str:
-        """Paired top-two ordering state, computed by the engine for clients."""
         if self.top_gap.n <= 0:
             return "clear"
         if self.top_gap.crosses_zero:
@@ -478,9 +465,7 @@ def _rank(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
 ) -> tuple[EVRankEntry, ...]:
-    """Displayed refined EV ranking keyed by the fixed analysis context.
-
-    The display-only gap is removed from the position key; scheme and
+    """The display-only gap is removed from the position key; scheme and
     calibration identity remain in the immutable context key.
     """
     return tuple(
@@ -524,9 +509,7 @@ def generate_position(
     seed: int,
     analysis: AnalysisContext = DEFAULT_ANALYSIS_CONTEXT,
 ) -> QuizPosition:
-    """Find the first filtered post-draw position at ``seed`` or later.
-
-    Search order is deterministic: game seeds are tried as ``seed``,
+    """Search order is deterministic: game seeds are tried as ``seed``,
     ``seed + 1``, and so on, up to :data:`MAX_ATTEMPTS` games.
 
     Two stages guard the :data:`EV_GAP_MIN` bar. The cheap EV_SIMS screen is a
@@ -587,9 +570,7 @@ def prepare_grade(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
 ) -> None:
-    """Compute and cache the part of :func:`grade` that ignores the chosen tile.
-
-    ``grade`` ranks every candidate before it looks at the choice, and that
+    """``grade`` ranks every candidate before it looks at the choice, and that
     ranking is cached per position and context. Calling this first, for
     example while a player is still thinking, lets the later ``grade`` reuse
     it. The grade is identical either way.
@@ -603,9 +584,7 @@ def grade(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
 ) -> QuizGrade:
-    """Grade a legal discard under the 底/台 ``scheme``.
-
-    The displayed rank and base verdict share REFINE_SIMS estimates. Only when
+    """The displayed rank and base verdict share REFINE_SIMS estimates. Only when
     that ev_delta sits on a verdict boundary are the deciding pair re-estimated
     at ESCALATE_SIMS.
     """
@@ -767,6 +746,5 @@ def _component_lines(grade: QuizGrade) -> tuple[str, str]:
 
 
 def explain(grade: QuizGrade) -> str:
-    """Render EV rankings followed by component-grounded teaching notes."""
     best_line, chosen_line = _component_lines(grade)
     return "\n".join([*_ev_table(grade.ranked), best_line, chosen_line])

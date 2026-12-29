@@ -1,5 +1,3 @@
-"""Cross-layer provenance and legacy meld/kong compatibility."""
-
 import pytest
 
 from server.api import _parse_melds, _position_payload
@@ -82,7 +80,7 @@ def test_bare_triples_keep_public_scoring_danger_and_ev_results():
     # two-trial budget decides this set from a sample the entries never use.
     # Re-baselined for DEV-120: non-tenpai opponents are now drawn at an
     # observed shanten instead of uniformly from the unseen pool, so the two
-    # sampled worlds are different worlds. The subject of this test is the
+    # sampled worlds are different worlds.
     # Re-baselined for DEV-245, DEV-256, DEV-262, DEV-269; bare/rich equality stays the intent.
     assert [(entry.discard, entry.net_ev) for entry in bare_ev] == [(2, 3.5), (0, 3.0), (27, -3.0), (27, 0.0)]
     assert rich_ev == bare_ev

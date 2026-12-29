@@ -30,7 +30,6 @@ def wait_for_server(url, process):
 
 
 def start_trainer(page, url, seed=1):
-    """Open the numbered deal as the lobby settings would ask for it."""
     page.goto(url)
     page.evaluate("seed => sessionStorage.setItem('mj-next-seed', seed)", str(seed))
     page.goto(f"{url}/#/trainer")

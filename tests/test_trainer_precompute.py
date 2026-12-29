@@ -35,7 +35,6 @@ def _wait(session_id):
 
 
 def _play(client, seed, decisions):
-    """Play ``decisions`` steps (drawn tile, or pass) and return every feedback."""
     body = client.post("/api/trainer/new", json={"seed": seed}).json()
     feedback = []
     for _ in range(decisions):

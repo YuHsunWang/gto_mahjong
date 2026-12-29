@@ -99,7 +99,6 @@ _SAMPLED_HANDS: tuple[tuple[str, str], ...] = (
     ("1-shanten", "12334789m458p66s4555z"),
     ("2-shanten", "14557m2346899p345s13z"),
     ("2-shanten", "26m234p12377899s2267z"),
-    # Added 2026-08-26 to take the corpus from 13 templates to 26.
     ("tenpai", "88m222345789p356666s"),
     ("tenpai", "78999m122223p333s336z"),
     ("tenpai", "66789m3445p11223789s"),
@@ -199,9 +198,7 @@ _SHANTEN_OF = {"tenpai": 0, "1-shanten": 1, "2-shanten": 2}
 
 
 def actor_hands() -> tuple[tuple[str, str, tuple[int, ...]], ...]:
-    """The 26 (name, shanten stratum, 17-tile hand) templates, in table order.
-
-    Order is fixed: the first thirteen are the templates the 52-case tables
+    """Order is fixed: the first thirteen are the templates the 52-case tables
     were measured on, so truncating this tuple reproduces that corpus.
     """
     templates: list[tuple[str, str, tuple[int, ...]]] = [
@@ -340,9 +337,7 @@ _SCHEMES: tuple[ScoringScheme, ScoringScheme] = (SCHEME_3_1, SCHEME_5_2)
 
 
 def _filler(actor: tuple[int, ...], wall_depth: int) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    """Deal three legal 16-tile opponent hands and a wall from what is left.
-
-    Dealt one copy at a time in tile order and rotating between opponents, so
+    """Dealt one copy at a time in tile order and rotating between opponents, so
     the hands come out spread across the whole tile set rather than stacked on
     a few tiles.  This matters only to keep them far from complete: a hand that
     had already won is not a state the actor could be deciding in, and
@@ -379,9 +374,7 @@ def _filler(actor: tuple[int, ...], wall_depth: int) -> tuple[tuple[int, ...], t
 
 
 def empirical_game_cases(templates_used: int | None = None) -> tuple[ReferenceCase, ...]:
-    """The corpus: every actor hand at each of the four wall depths.
-
-    ``templates_used`` truncates the template list, which is how the 52-case
+    """``templates_used`` truncates the template list, which is how the 52-case
     corpus the step 3c tables were measured on stays reachable: pass 13.  Each
     block of thirteen templates is separately balanced, so a truncation at a
     block boundary is still a balanced corpus; anywhere else is not.

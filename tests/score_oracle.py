@@ -1,6 +1,4 @@
-"""An independent Taiwanese 16-tile scorer, settlement and small-wall game.
-
-Written from the house table only; it imports nothing from taimahjong, so an
+"""Written from the house table only; it imports nothing from taimahjong, so an
 agreement with the engine is evidence and not a tautology.
 Tiles: 0-8 man, 9-17 dots, 18-26 bamboo, 27-30 winds ESWN, 31-33 dragons.
 """
@@ -12,8 +10,6 @@ WINDS, DRAGONS = (27, 28, 29, 30), (31, 32, 33)
 
 @lru_cache(maxsize=400_000)
 def splits(counts, need):
-    """Every way to split `counts` into one pair and `need` sets, as frozen
-    (pair, ((kind, first), ...)) with sets sorted."""
     found = set()
     for pair in range(34):
         if counts[pair] >= 2:
@@ -73,7 +69,7 @@ def waits(before, melds, kongs):
 
 def tai(concealed, melds, kongs, win, *, tsumo, dealer, streak=0, declared=False, seat_wind=None,
         round_wind=None, bloom=False, robbed=False, last=False, heavenly=False, earthly=False):
-    """Total tai. `concealed` includes the winning tile."""
+    """`concealed` includes the winning tile."""
     concealed = tuple(concealed)
     need = 5 - len(melds) - len(kongs)
     before = list(concealed)
@@ -102,7 +98,6 @@ def tai(concealed, melds, kongs, win, *, tsumo, dealer, streak=0, declared=False
     open_sets = [("T", m[0]) if m[0] == m[1] else ("R", min(m)) for m in melds]
     best = None
     for pair, sets in splits(concealed, need):
-        # Say explicitly which part of the hand the winning tile completed.
         homes = [None] if pair == win else []
         homes += [s for s in set(sets) if (s[0] == "T" and s[1] == win) or (s[0] == "R" and s[1] <= win <= s[1] + 2)]
         for home in homes:
@@ -132,7 +127,7 @@ def tai(concealed, melds, kongs, win, *, tsumo, dealer, streak=0, declared=False
 
 
 def settle(kind, winner, payer, hand_tai, streak, base, unit):
-    """Four seat payments. `hand_tai` already holds a winning dealer's own tai;
+    """`hand_tai` already holds a winning dealer's own tai;
     otherwise the dealer (seat 0) pays 1 + 2*streak tai more than the others."""
     pay = [0, 0, 0, 0]
     for seat in range(4):
@@ -198,7 +193,6 @@ def play(seats, order, actor, first, discard, policy, streak, base, unit, openin
 
 
 def expected(seats, wall, actor, first, discard, policy, streak, base, unit):
-    """Exact mean payments over every order of a small wall."""
     orders = list(permutations(wall))
     total = [0.0] * 4
     for order in orders:

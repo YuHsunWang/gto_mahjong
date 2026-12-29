@@ -1,17 +1,7 @@
-"""Interactive, step-through self-play for "play a hand to completion" training.
-
-A generator drives one seeded game and pauses (``yield``) at every discard the
-human seat must make, handing back a :class:`~taimahjong.quiz.QuizPosition` the
-caller can render and grade with the existing quiz tooling.  The caller sends
-the chosen tile back with ``generator.send(tile)`` and the game continues,
-resolving opponents with the same bot policies and rules as
-:func:`taimahjong.selfplay.play_game`.
-
-Trainer scope (deliberate, documented):
+"""Trainer scope (deliberate, documented):
 - The human seat may make every legal self-draw 暗槓/加槓 choice and pon/chi call
   choices, plus any legal 大明槓; opponents retain the existing no-kong
   trainer behavior.
-- No flowers or guo-shui are modelled, matching the self-play simplifications.
 """
 
 from __future__ import annotations
@@ -57,7 +47,6 @@ from .selfplay import (
     _settlement,
 )
 
-# Budgets for grading a 大明槓 the player took (:func:`evaluate_open_kong`).
 OPEN_KONG_SIMS = 2000  # over all replacement tiles together
 OPEN_KONG_OTHER_SIMS = 2000  # for each other answer
 OPEN_KONG_Z = 2.576  # two-sided 99%
@@ -65,19 +54,15 @@ OPEN_KONG_Z = 2.576  # two-sided 99%
 
 @dataclass(frozen=True)
 class TrainerDecision:
-    """A discard the human seat must make; render/grade via quiz tooling."""
-
     position: QuizPosition
     public_evidence: TrainerPublicEvidence | None = None
 
 
 @dataclass(frozen=True)
 class CallOption:
-    """One rule-legal 大明槓/pon/chi on an opponent's discard."""
-
     kind: str  # "kong", "pon", or "chi"
     meld: tuple[int, ...]  # the completed 3- or 4-tile set (sorted)
-    consumed: tuple[int, ...]  # tiles taken from the concealed hand
+    consumed: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -113,8 +98,6 @@ class TrainerWinDecision:
 
 @dataclass(frozen=True)
 class KongOption:
-    """One rule-legal self-draw kong the human may declare."""
-
     kind: str  # "concealed" (暗槓) or "added" (加槓)
     tile: int
     post_shanten: int
@@ -143,9 +126,7 @@ class CallVerdict(quiz.Verdict):
 
 @dataclass(frozen=True)
 class CallEvaluation:
-    """EV of each call option plus passing, analysis-tool style.
-
-    ``pass_ev`` and ``option_evs`` use REFINE_SIMS, as does the best action.
+    """``pass_ev`` and ``option_evs`` use REFINE_SIMS, as does the best action.
     The cheap stage selects only each option's post-call discard. Grading can
     escalate the best/chosen pair near a verdict boundary. A 大明槓 is not
     simulated here (None): only taking one asks for :func:`evaluate_open_kong`.
@@ -154,8 +135,8 @@ class CallEvaluation:
     pass_ev: float
     option_evs: tuple[float | None, ...]  # REFINE_SIMS estimates, aligned with options
     best_index: int | None  # index into options, or None if passing ranks best
-    best_ev: float  # best action re-estimated at ``best_ev_sims``
-    best_ev_sims: int  # budget that produced ``best_ev``
+    best_ev: float
+    best_ev_sims: int
     decision: "TrainerCallDecision" = field(compare=False, repr=False)
     base_seed: int = 0
     # Each option's cheap-best post-call discard; refine re-estimates just that
@@ -180,7 +161,6 @@ class CallEvaluation:
         return self.ranking_state != "clear"
 
     def _action_ev(self, choice: int | None, sims: int) -> float:
-        """Re-estimate one action (pass or an option) at ``sims`` under the seed."""
         if choice is None:
             return _refine_pass(
                 self.decision, self.base_seed, sims, self.scheme,
@@ -195,7 +175,6 @@ class CallEvaluation:
         )
 
     def _action_shanten(self, choice: int | None) -> int:
-        """Shanten used to gate adaptive refinement for this action."""
         if choice is None:
             return self.decision.position.shanten
         option = self.decision.options[choice]
@@ -258,16 +237,12 @@ class OpenKongEvaluation(CallEvaluation):
 
 @dataclass(frozen=True)
 class KongVerdict(quiz.Verdict):
-    """A kong choice's shared verdict plus its final-budget best EV."""
-
     best_ev: float
 
 
 @dataclass(frozen=True)
 class KongEvaluation:
-    """EV of declaring each offered kong versus not konging.
-
-    ``pass_ev`` and ``option_evs`` are refined shared-CRN estimates. The best
+    """``pass_ev`` and ``option_evs`` are refined shared-CRN estimates. The best
     action and the chosen action are refined through :func:`quiz.resolve_adaptive`
     exactly like call grading. A declared kong is valued as the one-step
     expectation over its dead-wall replacement tile, followed by the best
@@ -317,7 +292,6 @@ class KongEvaluation:
         return self.decision.position.shanten if choice is None else self.decision.options[choice].post_shanten
 
     def verdict_for(self, choice: int | None) -> KongVerdict:
-        """Grade kong/skip with the shared adaptive CRN budget."""
         if choice == self.best_index:
             tie = quiz.Verdict.exact_tie(self.best_ev_sims)
             return KongVerdict(tie.verdict, tie.ev_delta, tie.refined_sims, tie.marginal, self.best_ev)
@@ -336,8 +310,6 @@ class KongEvaluation:
 
 @dataclass(frozen=True)
 class TrainerOutcome:
-    """Terminal state of a trainer game, from the human seat's perspective."""
-
     outcome: str  # "tsumo", "ron", or "draw"
     human_won: bool
     human_dealt_in: bool
@@ -345,7 +317,7 @@ class TrainerOutcome:
     discarder: int | None
     point_delta: int  # human seat's signed value-unit change
     turns: int
-    dealer_streak_in: int = 0  # 連莊 count that applied to this hand
+    dealer_streak_in: int = 0
     # What the NEXT hand should use. The engine never moves the dealer off seat
     # 0; when the dealer loses dealership we instead rotate the human's seat, so
     # the player experiences sitting downstream/across/upstream of the dealer.
@@ -381,9 +353,7 @@ def _ron_winners(
     rules: RulesConfig = DEFAULT_RULES,
     blocked: frozenset[int] = frozenset(),
 ) -> tuple[int, ...]:
-    """Seats that win on ``tile`` (including the human), under ``rules``.
-
-    ``blocked`` seats may not ron this tile (過水).
+    """``blocked`` seats may not ron this tile (過水).
     """
     def can_win(index: int) -> bool:
         if index in blocked:
@@ -514,7 +484,6 @@ def _score_template(
     melds: tuple[MeldLike, ...] | None = None,
     kongs: tuple[KongLike, ...] | None = None,
 ) -> WinValueContext:
-    """Trainer scoring state shared by discard, call, and kong EV branches."""
     template = quiz._score_template(position)
     return replace(
         template,
@@ -524,7 +493,6 @@ def _score_template(
 
 
 def _declaration_advice(position: QuizPosition, scheme: ScoringScheme = DEFAULT_SCHEME):
-    """Value the declaration that the trainer will apply to this tenpai state."""
     return declaration_ev(
         position.hand,
         position.public_counts,
@@ -538,7 +506,6 @@ def _declaration_advice(position: QuizPosition, scheme: ScoringScheme = DEFAULT_
 
 
 def _human_kong_options(player: Player) -> tuple[KongOption, ...]:
-    """Enumerate every rule-legal self-draw 暗槓 or 加槓."""
     options: list[KongOption] = []
     for tile in range(34):
         if player.hand[tile] == 4:
@@ -560,7 +527,6 @@ def _apply_call(
     option: CallOption,
     declared_meld: DeclaredMeld | None = None,
 ) -> None:
-    """Apply a selected pon/chi; 大明槓 uses ``_apply_big_kong`` instead."""
     assert option.kind in ("pon", "chi")
     discarder.river.pop()
     for consumed in option.consumed:
@@ -573,9 +539,7 @@ def _apply_call(
 def _post_call(
     position: QuizPosition, option: CallOption,
 ) -> tuple[tuple[int, ...], tuple[MeldLike, ...], tuple[int, ...]]:
-    """The concealed hand, meld set, and public counts after declaring a pon/chi.
-
-    The two hand tiles that join the meld become public. Leaving them out of
+    """The two hand tiles that join the meld become public. Leaving them out of
     the public counts would let the world sampler deal those copies again.
     """
     assert option.kind in ("pon", "chi")
@@ -596,9 +560,7 @@ def _pass_estimate(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> EVRankEntry:
-    """Signed net payment of declining the call and keeping the concealed hand.
-
-    Passing owes no discard this turn, so it cannot be priced as a discard EV.
+    """Passing owes no discard this turn, so it cannot be priced as a discard EV.
     It is still resolved through the same coherent four-seat terminals as every
     call option — the comparison in :func:`evaluate_call` is only meaningful
     because both sides are mean signed payment on one scale.
@@ -638,7 +600,6 @@ def _refine_pass(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> float:
-    """Re-estimate the pass action at ``sims`` under the shared CRN seed."""
     return _pass_ev(decision, base_seed, sims, scheme, calibration, opponent_shanten)
 
 
@@ -651,7 +612,6 @@ def _option_rank(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> tuple[float, int | None]:
-    """Cheap best post-call discard EV of a pon or chi, and its tile."""
     position = decision.position
     post, melds, public = _post_call(position, option)
     ranked = ev_rank(
@@ -726,7 +686,6 @@ def _best_discard_ev(
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
     opening_live_draw: bool | None = None,
 ) -> float:
-    """Best non-fold discard EV for one post-draw hand under the shared seed."""
     template = _score_template(position, melds, kongs)
     if opening_live_draw is not None:
         template = replace(template, opening_live_draw=opening_live_draw)
@@ -750,9 +709,7 @@ def _open_kong_estimate(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> tuple[float, float]:
-    """The mean payment of one legal 大明槓, and its standard error.
-
-    A 大明槓 is a pon plus a drawn tile, so the trials are dealt out over the
+    """A 大明槓 is a pon plus a drawn tile, so the trials are dealt out over the
     replacement tiles by their unseen copies instead of ranking every discard
     after each of them. The discard is the one that leaves the lowest shanten,
     then the most improving copies. Choosing it by simulation costs most of the
@@ -809,11 +766,7 @@ def _replacements(
     *,
     kong_bloom: bool,
 ):
-    """Yield every replacement tile of a kong that stands: its unseen copies, its
-    payment if it completes the hand (else None), the position the hand goes on
-    from, and the hand holding it.
-
-    A replacement that completes the hand settles at once, as in
+    """A replacement that completes the hand settles at once, as in
     :func:`play_trainer`; every other one goes on to its best discard, played
     into a live wall that the kong's backfill has shortened (一槓一). A kong
     with no live tile left to backfill ends the hand as a draw: no tile.
@@ -863,7 +816,6 @@ def _replacement_draw_ev(
     *,
     kong_bloom: bool,
 ) -> float:
-    """Mean payment over the replacement tile of a kong that stands."""
     expected, total = 0.0, 0
     for copies, settled, after, post in _replacements(
         position, hand, melds, kongs, public_counts, scheme, kong_bloom=kong_bloom,
@@ -884,7 +836,6 @@ def _post_kong_state(
     tuple[KongLike, ...],
     tuple[int, ...],
 ]:
-    """Return concealed tiles, melds, typed kongs, and public counts after a kong."""
     hand = list(position.hand)
     public = list(position.public_counts)
     melds = position.own_melds
@@ -916,7 +867,6 @@ def _kong_pass_ev(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> float:
-    """EV of declining a kong and taking the ordinary current-hand discard."""
     position = decision.position
     return _best_discard_ev(
         position, position.hand, position.own_melds, position.own_kongs,
@@ -933,9 +883,7 @@ def _kong_option_ev(
     calibration: Calibration | None = None,
     opponent_shanten: OpponentShanten | None | Literal["default"] = "default",
 ) -> float:
-    """One-step replacement-draw expectation for declaring ``option``.
-
-    The replacement distribution uses all currently unseen tile copies. This is
+    """The replacement distribution uses all currently unseen tile copies. This is
     an observable-state approximation: the dead wall itself is hidden, as are
     opponents' concealed hands. An added kong may first be robbed (搶槓).
     """
@@ -962,9 +910,7 @@ def evaluate_call(
     analysis: AnalysisContext | None = None,
     sims: int | None = None,
 ) -> CallEvaluation:
-    """EV of each pon, chi and of passing, under shared random numbers.
-
-    EV_SIMS selects each option's post-call discard. All actions are then
+    """EV_SIMS selects each option's post-call discard. All actions are then
     estimated at ``sims`` (REFINE_SIMS) under the same seed for display and
     selection. Grading reuses those estimates before optionally escalating the
     pair. An offered 大明槓 is left out: it costs far more than the rest, and in
@@ -1020,9 +966,7 @@ def evaluate_open_kong(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
 ) -> OpenKongEvaluation | None:
-    """Compare a 大明槓 the player took with the best other answer.
-
-    None when the two cannot be told apart: that kong is not graded.
+    """None when the two cannot be told apart: that kong is not graded.
     """
     others = evaluate_call(decision, seed, scheme, analysis, OPEN_KONG_OTHER_SIMS)
     best = others.action_estimates[0 if others.best_index is None else others.best_index + 1]
@@ -1057,9 +1001,7 @@ def evaluate_kong(
     scheme: ScoringScheme = DEFAULT_SCHEME,
     analysis: AnalysisContext | None = None,
 ) -> KongEvaluation:
-    """EV-grade each legal kong against declining it, under shared CRN.
-
-    The non-kong action uses the ordinary best discard EV from the current
+    """The non-kong action uses the ordinary best discard EV from the current
     concealed hand. Each kong action removes its tiles, treats the kong as one
     declared set, and averages over one unseen replacement tile: a winning tile
     settles as 槓上開花, any other takes its best discard EV. An added kong also
@@ -1116,12 +1058,9 @@ def play_trainer(
     analysis: AnalysisContext = DEFAULT_ANALYSIS_CONTEXT,
     rules: RulesConfig = DEFAULT_RULES,
 ):
-    """Generator: yields a discard or call decision at each human choice point.
-
-    ``dealer_streak`` is the table's 連莊 count (the dealer is always seat 0); it
+    """``dealer_streak`` is the table's 連莊 count (the dealer is always seat 0); it
     raises the dealer's win value and, via the opponent views, the cost of
-    dealing into the dealer. The terminal :class:`TrainerOutcome` reports the
-    streak and the next hand's streak/human seat (see :func:`_outcome`).
+    dealing into the dealer.
 
     Yields :class:`TrainerDecision` (a discard; send back a tile index),
     :class:`TrainerWinDecision` (a ron the human may take; send True or False),
@@ -1129,18 +1068,6 @@ def play_trainer(
     index, or None/-1 to skip), or :class:`TrainerCallDecision` (a
     大明槓/pon/chi you may declare on an opponent's discard; send an option
     index, or None/-1 to pass).
-
-    Protocol::
-
-        gen = play_trainer(seed)
-        item = next(gen)
-        while not isinstance(item, TrainerOutcome):
-            if isinstance(item, TrainerDecision):
-                item = gen.send(chosen_tile)     # tile index in hand
-            elif isinstance(item, TrainerWinDecision):
-                item = gen.send(take_win)        # True to ron, False to pass
-            else:                                # TrainerKongDecision / TrainerCallDecision
-                item = gen.send(option_index)    # int to call, None to pass
     """
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer")
@@ -1365,7 +1292,7 @@ def play_trainer(
             def priority(seats: set[int], human_kind: str | None = None) -> tuple[int, str] | None:
                 for kind in rules.claim_priority:
                     if kind == "ron":
-                        continue  # wins were resolved above
+                        continue
                     if kind == "kong":
                         if human_seat in seats and human_kind == "kong":
                             return human_seat, kind

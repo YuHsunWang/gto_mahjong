@@ -1,5 +1,3 @@
-"""Tests for self-draw Monte Carlo simulation."""
-
 from math import comb
 import random
 
@@ -46,7 +44,6 @@ def _unweighted_reference_discard(
 
 
 def _stand_pat_visible() -> tuple[int, ...]:
-    """Leave three winning 3z tiles and one copy of each harmless decoy."""
     visible = [4 - count for count in TENPAI_HAND]
     visible[29] = 0  # 3z is the only winning kind, with three copies unseen.
     for tile in (4, 5, 6, 7, 8, 10, 11, 13, 14, 15, 16, 17, 19, 20, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33):

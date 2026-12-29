@@ -1,6 +1,4 @@
-"""Optional fork-based parallelism for independent rollout calls.
-
-Every sampled world's terminal distribution is resolved from that world's own
+"""Every sampled world's terminal distribution is resolved from that world's own
 random stream, so the calls are independent and their results do not depend
 on where or in which order they run. :func:`run_calls` keeps the original
 order, so a parallel run returns exactly what the serial loop would.
@@ -60,9 +58,7 @@ def _run_chunk(bounds: tuple[int, int]) -> list[object]:
 def run_calls(
     calls: Sequence[Callable[[], T]], min_parallel: int | None = None,
 ) -> list[T]:
-    """Return ``[call() for call in calls]``, across forked workers when enabled.
-
-    ``min_parallel`` is the fewest calls worth a fork (default
+    """``min_parallel`` is the fewest calls worth a fork (default
     MIN_PARALLEL_CALLS); lower it for long calls.
 
     Only one batch runs in parallel at a time; a batch that arrives while

@@ -1,6 +1,4 @@
-"""The 單手 and 殘局 questions: self-play decisions chosen ahead of time.
-
-A question found on the spot is accepted when its best and worst candidates
+"""A question found on the spot is accepted when its best and worst candidates
 differ, which says nothing about the best two; most of those could not be told
 apart. ``scripts/build_drill_bank.py`` keeps only decisions whose best discard
 stays clearly ahead, and stores where each one happens. Replaying that game
@@ -27,7 +25,7 @@ MODES = ("quiz", "endgame")
 @dataclass(frozen=True)
 class DrillQuestion:
     game_seed: int
-    index: int  # which discard decision of that game
+    index: int
     hand: str  # what the replay must show; a mismatch means the bank is stale
     tags: tuple[tuple[str, str], ...] = ()  # 殘局 only: scheme id -> attack/defense
 
@@ -36,9 +34,7 @@ class DrillQuestion:
 
 
 def game_positions(game_seed: int) -> list[QuizPosition]:
-    """Every discard decision of one self-play game, in order.
-
-    The table is always played under the default payouts, so a question shows
+    """The table is always played under the default payouts, so a question shows
     the same tiles whichever scheme it is graded under.
     """
     snapshots: list[DecisionSnapshot] = []
@@ -68,7 +64,6 @@ def question_number(mode: str, requested: int) -> int:
 
 @lru_cache(maxsize=64)
 def question(mode: str, number: int) -> tuple[DrillQuestion, QuizPosition]:
-    """Return question ``number`` (from 1) and its replayed table."""
     found = load()[mode][number - 1]
     position = game_positions(found.game_seed)[found.index]
     if format_tiles(position.hand) != found.hand:

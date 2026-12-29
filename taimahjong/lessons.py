@@ -1,6 +1,4 @@
-"""Shared lesson catalog and advisory Jev matching for graded mistakes.
-
-Labels take precedence. Relevance scores are only a fallback and never affect
+"""Labels take precedence. Relevance scores are only a fallback and never affect
 the engine's ranking, verdict or EV. Missing SDK/key and failed requests leave
 grading usable without a lesson.
 """
@@ -50,7 +48,6 @@ class LessonMatch:
 
 
 def match_lesson(grade: QuizGrade, label: MistakeLabel | None) -> LessonMatch | None:
-    """Use a known label or score every lesson in one bounded SDK request."""
     if not _is_labelable(grade):
         return None
     if label is not None and label.label in LABEL_LESSONS:

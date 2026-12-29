@@ -1,5 +1,3 @@
-"""Tile-count representation and compact hand notation."""
-
 from __future__ import annotations
 
 SUITS = "mpsz"
@@ -7,7 +5,6 @@ SUIT_OFFSETS = {"m": 0, "p": 9, "s": 18, "z": 27}
 
 
 def validate_counts(counts: tuple[int, ...] | list[int]) -> tuple[int, ...]:
-    """Return validated immutable counts for the 34 tile kinds."""
     result = tuple(counts)
     if len(result) != 34:
         raise ValueError("tile counts must contain exactly 34 entries")
@@ -21,7 +18,6 @@ def validate_counts(counts: tuple[int, ...] | list[int]) -> tuple[int, ...]:
 
 
 def parse_tiles(text: str) -> tuple[int, ...]:
-    """Parse compact notation such as ``123m456p789s11z``."""
     if not isinstance(text, str) or not text:
         raise ValueError("tile notation must be a non-empty string")
 
@@ -47,7 +43,6 @@ def parse_tiles(text: str) -> tuple[int, ...]:
 
 
 def format_tiles(counts: tuple[int, ...] | list[int]) -> str:
-    """Format 34 tile counts as compact notation in m/p/s/z order."""
     checked = validate_counts(counts)
     pieces: list[str] = []
     for suit in SUITS:

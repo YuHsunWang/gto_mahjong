@@ -1,15 +1,14 @@
 import { COACHES, clauses, coachLineEl, currentCoach, portraitEl, poseEl, setCoach } from './coach.js';
 import { tileEl } from './tiles.js';
 
-// One scene per mode, in lobby order: a drawn prop, real tiles, or both.
 const SCENES = [
   { tiles: [18, 4, 9] },
   { tiles: [18] },
-  { // hourglass
+  {
     prop: '<path d="M24 18h46C70 41 50 42 50 49s20 10 20 33H24c0-23 20-26 20-33S24 41 24 18Z" fill="#d5f5fc"/><path d="M30 30h34L47 46Zm0 49 17-15 17 15Z" fill="#ffbe43" stroke="none"/><path d="M47 42v24" stroke="#cc8a21" stroke-dasharray="3 4"/><rect x="18" y="12" width="58" height="8" rx="4"/><rect x="18" y="80" width="58" height="8" rx="4"/>',
     tiles: [32],
   },
-  { // shield
+  {
     prop: '<path d="M49 8q14 12 33 13v25q0 26-33 43-33-17-33-43V21Q35 20 49 8Z"/><path d="M49 17q14 10 25 10v19q0 21-25 34-25-13-25-34V27Q35 27 49 17Z" fill="#43618a"/><path d="M49 22v53Q28 62 28 46V31Z" fill="#77b6cd" stroke="none"/><path d="m49 28 5 14 11 5-11 5-5 14-5-14-11-5 11-5Z" stroke="none"/>',
     tiles: [33],
   },
@@ -81,7 +80,6 @@ export function lobbyDialog(id, title, doneLabel, ...content) {
   return dialog;
 }
 
-// The coach on the veranda, and the picker that swaps her for the other one.
 export function teacherEl() {
   const aside = document.createElement('aside');
   aside.className = 'teacher';

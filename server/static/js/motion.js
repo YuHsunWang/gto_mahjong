@@ -8,7 +8,6 @@ export function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-// The table right after the viewer discards `tile`, before anyone else acts.
 export function afterDiscard(position, tile) {
   return {
     ...position,
@@ -18,10 +17,9 @@ export function afterDiscard(position, tile) {
   };
 }
 
-// The table after each opponent's discard since public event `since`, oldest
-// first: [{ seat, position }]. The server records every discard in order, with
-// the claimed ones, so nothing here is guessed; without a complete record there
-// are no steps and the next decision simply appears.
+// The server records every discard in order, with the claimed ones, so
+// nothing here is guessed; without a complete record there are no steps and
+// the next decision simply appears.
 export function turnFrames(decision, since) {
   const { position, public_evidence: record } = decision;
   if (!position || !record?.complete) return [];
@@ -65,7 +63,6 @@ export function turnFrames(decision, since) {
   });
 }
 
-// Move an element already in its final place there from `from`, a DOMRect.
 function flyFrom(element, from, scale = 1) {
   if (!element || !from) return;
   const to = element.getBoundingClientRect();
@@ -76,7 +73,6 @@ function flyFrom(element, from, scale = 1) {
     .finished.catch(() => {}).then(() => element.classList.remove('flying'));
 }
 
-// The viewer's own discard: `from` is where the tile was in the hand.
 export function flyOwnDiscard(table, from) {
   if (reducedMotion()) return;
   const tile = table.querySelector('.river--bottom > .tile:last-child');
