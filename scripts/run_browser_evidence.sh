@@ -66,6 +66,7 @@ run_check theme_switch tests/check_theme_switch_browser.py
 run_check coach tests/check_coach_browser.py
 run_check lessons tests/check_lessons_browser.py
 run_check win_choice tests/check_win_choice_browser.py
+run_check motion tests/check_motion_browser.py
 
 # Checks that expect a running server share one.
 "$PY" -m uvicorn server.api:app --host 127.0.0.1 --port "$SHARED_PORT" \
