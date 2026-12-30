@@ -3,3 +3,7 @@ __pycache__/
 artifacts/work/
 data/generated/work/
 data/raw/local/
+
+# Browser-check screenshots and CI evidence (scripts/run_browser_evidence.sh)
+.shots/
+artifacts/browser/
