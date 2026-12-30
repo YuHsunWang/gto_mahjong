@@ -1,89 +1,83 @@
 # EV reference report
 
-Command:
+Run from the working tree based on `7f338e4`.
 
 ```bash
-python3 scripts/ev_reference_report.py --sims 24
+python scripts/ev_reference_report.py --sims 24
 ```
 
-Re-recorded on 2026-08-11 against the current 26-case corpus. The previous
-version of this file reported a 2-case corpus from 2026-07-23 and was stale.
-Timings are wall-clock observations on this machine, not service SLOs.
+## Exact small walls
 
-## MJ-006 current approximation vs exact small wall
+- Both sides use the same four closed hands, acting and next seats, dealer streak,
+  live wall and 3-1 scheme. The opening discard has no last-draw bonus.
+- Default rules pay the nearest winner. All pays both claimants on the same 6z.
+- Both sides take wins and otherwise minimize shanten, then maximize improving
+  copies left in the wall, then choose the lowest tile index. No calls or calibration.
+- Every legal discard uses the push policy. The separate fold policy is excluded.
+- For at most four tiles the engine cycles through physical permutations.
+  One pass costs 1 trial for zero or one tile and 24 for these four-tile walls.
+  Two copies each of 2p and 5p give six orders, each visited four times.
 
-At the script's default budget (`--sims 24`):
+Draw has only 7m left. Nearest and All start with an empty wall.
+Dealer acts at seat 0. In Streak, seat 1 acts and the dealer has two repeats.
+After Dealer discards 2p, seat 3 deals in for 7 in three of the six orders.
+The other three end in a draw.
 
-- exact cases: **26**;
-- candidate comparisons: **336**;
-- mean absolute actor-EV error: **0.0 value units**;
-- top-1 agreement: **100.0%**;
-- non-tied ranking pairs: 688;
-- ranking inversion rate: **0.0%**;
-- mean / max top-1 regret: **0 / 0**;
-- rank correlation: **1.0**.
+Payments are signed and ordered by seat 0 through 3. Difference is the largest
+absolute error across the four means and the actor's signed EV. Pass requires
+at most 1e-9. The tests also score these hands independently.
 
-### Why the error is exactly zero, and why more sims makes it worse
+| Case | Discard | Exact payments | Engine payments | Difference | Pass |
+|---|---|---|---|---:|---|
+| Draw | 1z | (-7, 0, 0, 7) | (-7, 0, 0, 7) | 0 | yes |
+| Draw | 14 others | (0, 0, 0, 0) | (0, 0, 0, 0) | 0 | yes |
+| Nearest | 1z | (-7, 0, 0, 7) | (-7, 0, 0, 7) | 0 | yes |
+| Nearest | 6z | (-7, 7, 0, 0) | (-7, 7, 0, 0) | 0 | yes |
+| Nearest | 13 others | (0, 0, 0, 0) | (0, 0, 0, 0) | 0 | yes |
+| All | 1z | (-7, 0, 0, 7) | (-7, 0, 0, 7) | 0 | yes |
+| All | 6z | (-14, 7, 7, 0) | (-14, 7, 7, 0) | 0 | yes |
+| All | 13 others | (0, 0, 0, 0) | (0, 0, 0, 0) | 0 | yes |
+| Dealer | 1m | (24, -8, -8, -8) | (24, -8, -8, -8) | 0 | yes |
+| Dealer | 2p | (7/2, 0, 0, -7/2) | (3.5, 0, 0, -3.5) | 0 | yes |
+| Dealer | 13 others | (0, 0, 0, 0) | (0, 0, 0, 0) | 0 | yes |
+| Streak | 1m | (-12, 26, -7, -7) | (-12, 26, -7, -7) | 0 | yes |
+| Streak | 2p | (0, 3, 0, -3) | (0, 3, 0, -3) | 0 | yes |
+| Streak | 13 others | (0, 0, 0, 0) | (0, 0, 0, 0) | 0 | yes |
 
-These numbers are not "the Monte Carlo happened to be very accurate." For the
-shallow states in this corpus the production path does not sample the wall at
-all. When an injected wall has four or fewer tiles, `ev_rank` enumerates its
-permutations and cycles through them deterministically
-([`taimahjong/ev.py:1348`](../taimahjong/ev.py)):
+## Calibrated deal-in paths
 
-```python
-orders = tuple(permutations(wall)) if len(wall) <= 4 else ()
-```
+Injected hands bypass calibration. These checks say nothing about the
+accuracy of fitted probabilities or the production opponent policy.
 
-A four-tile wall has `4! = 24` orderings, so a budget of 24 visits each ordering
-exactly once. That is the exact expectation, not an estimate of it — hence
-0.0 error.
+| Path | Status |
+|---|---|
+| Opening discard and later discards with fitted ron probabilities | Not verified |
+| Nearer claims before an actor win and residual play after no claim | Not verified |
+| Opponent payment from a sampled winning hand or a fixed value | Not verified |
+| Robbing an added kong | Not verified |
 
-It follows that the residual error is a function of how evenly `sims` divides
-24, not of sample size. Measured on the same corpus:
+## MJ-006 corpus gate
 
-| `sims` | relation to 24 | mean absolute EV error |
-|---:|---|---:|
-| 24 | 1 x 24 | **0.0** |
-| 48 | 2 x 24 | **0.0** |
-| 25 | 24 + 1 | 0.1291 |
-| 1000 | 41 x 24 + 16 | 0.0126 |
+At 24 trials per discard, 26 cases cover 336 comparisons.
+This gate uses tolerances and shared settlement. A partial permutation cycle
+can give some orders more weight. The budget above only controls the corpus
+and pruning measurements.
 
-At `sims = 1000`, 16 orderings are visited 42 times and 8 are visited 41, so the
-orderings are weighted unequally. The resulting 0.0126 is **permutation-weighting
-imbalance, not sampling noise** — which is why raising the budget 40x moves the
-error away from zero rather than toward it. Top-1 agreement, inversion rate and
-rank correlation are unaffected at every budget tested.
+| Mean absolute EV error | Top-1 agreement | Ranking pairs | Inversion rate | Mean regret | Max regret | Kendall tau-b | Gate |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 0 | 100.00% | 674 | 0.00% | 0 | 0 | 1 | pass |
 
-### What this does and does not certify
+## MJ-008 pruning
 
-Passing this gate is necessary, not sufficient. The comparison injects the
-oracle's own discard policy, so it certifies terminal classification,
-settlement, and aggregation — **not** the realism of the production opponent
-model, and not mid-game EV, where `ev_rank` can run as many as 24 turns against
-a wall far too large to enumerate. The corpus is limited to walls of at most
-four tiles and states with no declared melds
-([`taimahjong/reference_ev.py:303`](../taimahjong/reference_ev.py)).
+Recall against exhaustive ranking at the same budget over 6 seeded cases.
+The target is 99% at 200 trials, the budget grading uses. At 24 trials
+the ranking compared against is mostly noise, so a low recall there says little.
+Neither row establishes exact mid-game EV; `docs/screen-survivors.md` has the
+larger measurement. Use `--json` for case results and timings.
 
-## MJ-008 fixed top-k vs confidence screening vs exhaustive
-
-Pre-declared target: top-1 recall **>=99%**.
-
-The six seeded cases cover early/mid/late wall, declared opponents, flush
-states, dealer streak, and both payout schemes.
-
-| selector | recall@1 | mean regret | worst regret | total latency |
-|---|---:|---:|---:|---:|
-| legacy fixed top-k | 83.33% | 0.25 | 1.5 | 2.94 s |
-| two-stage confidence-bound | 100.00% | 0 | 0 | 1.61 s |
-| exhaustive reference | 100.00% | 0 | 0 | 1.25 s |
-
-The fixed selector missed `flush-hand`: fixed top was tile 6, exhaustive top was
-tile 7, regret 1.5. Because 83.33% missed the 99% bar, production selection uses
-the two-stage confidence-bound screen. `exhaustive=True` remains opt-in and
-evaluates every legal discard at the full requested budget.
-
-On this small corpus exhaustive is still the fastest of the three, because the
-confidence screen runs a pilot before the full-budget finalists and the corpus is
-too small for pruning to pay for that pilot. That is an explicit tradeoff, and it
-does not justify reverting to the selector that failed the recall gate.
+| Trials | Selector | Recall@1 | Mean regret | Worst regret |
+|---:|---|---:|---:|---:|
+| 24 | Fixed top-k | 100.00% | 0 | 0 |
+| 24 | Confidence screening | 16.67% | 2.15972 | 7.95833 |
+| 200 | Fixed top-k | 83.33% | 0.174167 | 1.045 |
+| 200 | Confidence screening | 100.00% | 0 | 0 |
