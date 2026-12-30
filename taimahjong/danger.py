@@ -1,6 +1,4 @@
-"""Rule-based opponent-state and deal-in assessment for Taiwanese mahjong.
-
-This module is deliberately deterministic and uncalibrated.  It estimates
+"""This module is deliberately deterministic and uncalibrated.  It estimates
 which ordinary tenpai shapes could still be possible, rather than claiming a
 probability of a deal-in.
 """
@@ -15,15 +13,14 @@ from .tiles import validate_counts
 from .ukeire import DiscardAnalysis, discard_analysis
 
 
-# Base shape weights.  All heuristic constants in this module are
-# UNCALIBRATED; self-play calibration is a later milestone.
+# All heuristic constants in this module are UNCALIBRATED.
 RYANMEN_WEIGHT = 4.0
 KANCHAN_WEIGHT = 2.0
 PENCHAN_WEIGHT = 2.0
 SHANPON_WEIGHT = 2.0
 TANKI_WEIGHT = 1.0
 
-# River and hand-reading constants.  They are intentionally simple,
+# River and hand-reading constants are intentionally simple,
 # UNCALIBRATED heuristics.
 MIN_RIVER_NUMERIC = 6
 LOW_SHARE = 0.15
@@ -33,7 +30,7 @@ MELD_FLUSH = 2.0
 MELD_FLUSH_HONOR = 1.5
 SHAPE_RIVER_DISCOUNT = 0.3
 
-# Opponent-state constants.  These are UNCALIBRATED pseudo-probability inputs.
+# Opponent-state constants are UNCALIBRATED pseudo-probability inputs.
 # Meld count is deliberately the largest tenpai signal: four or five calls
 # leave very little concealed hand to complete.  Turn is the number of
 # opponent discards observed (or the caller's explicitly supplied turn).  A
@@ -47,16 +44,13 @@ LATE_TURN = 9
 RECENT_TEDASHI_WINDOW = 2
 RECENT_TEDASHI_MULTIPLIER = 0.80
 
-# Fold-reading constants.  A folding opponent lowers their win threat and
-# raises the chance of a draw (流局), but EV/draw integration is a later
-# milestone.
+# A folding opponent lowers their win threat and raises the chance of a draw (流局).
 FOLD_WINDOW = 4
 MIN_FOLD_SAMPLE = 3
 HONOR_FOLD_WEIGHT = 0.6
 TERMINAL_FOLD_WEIGHT = 0.3
 
-# The only supported declaration is the Taiwanese house-rule migi.  Its tai
-# value is stored for a future scoring milestone and is unused here.
+# The only supported declaration is the Taiwanese house-rule migi.
 DECLARED_TAI = 8
 
 RIVER_ORIGINS = frozenset(("tsumogiri", "tedashi", "unknown"))
@@ -89,8 +83,6 @@ def _validate_kong_tiles(value: object) -> KongTiles:
 
 @dataclass(frozen=True)
 class DeclaredMeld:
-    """A called three-tile set with optional source-discard provenance."""
-
     tiles: MeldTiles
     called_tile: int | None = None
     called_from_seat: int | None = None
@@ -129,8 +121,6 @@ MeldLike = MeldTiles | DeclaredMeld
 
 
 def meld_tiles(value: MeldLike) -> MeldTiles:
-    """Return the legacy three-tile shape for either supported meld value."""
-
     return value.tiles if isinstance(value, DeclaredMeld) else _validate_meld_tiles(value)
 
 
@@ -190,15 +180,11 @@ KongLike = KongTiles | DeclaredKong
 
 
 def kong_tiles(value: KongLike) -> KongTiles:
-    """Return the legacy ``(tile, concealed)`` shape for a declared kong."""
-
     return (value.tile, value.concealed) if isinstance(value, DeclaredKong) else _validate_kong_tiles(value)
 
 
 @dataclass(frozen=True)
 class RiverEntry:
-    """One ordered river tile and its known discard origin."""
-
     tile: int
     origin: str = "unknown"
 
@@ -211,9 +197,7 @@ class RiverEntry:
 
 @dataclass
 class OpponentView:
-    """Public information for the one opponent being modeled.
-
-    ``river`` is ordered oldest to newest and accepts plain tile indices
+    """``river`` is ordered oldest to newest and accepts plain tile indices
     (unknown origin) or ``RiverEntry`` values, normalized to ``RiverEntry``
     at construction. Every meld is exactly three tile indices; this view
     intentionally does not distinguish call types.
@@ -283,7 +267,6 @@ class OpponentView:
         return self.discard_count + 1
 
     def validate(self) -> None:
-        """Validate tile indices and public multiplicities in this view."""
         if not isinstance(self.river, list) or any(not _is_river_entry(entry) for entry in self.river):
             raise ValueError("opponent river must be a list of tile indices or RiverEntry values")
         if not isinstance(self.melds, list):
@@ -305,8 +288,6 @@ class OpponentView:
 
 @dataclass(frozen=True)
 class WaitShape:
-    """One feasible way the opponent could hold tiles while waiting on a discard."""
-
     name: str
     required_tiles: tuple[int, ...]
     base_weight: float
@@ -334,8 +315,6 @@ class TenpaiAssessment:
 
 @dataclass(frozen=True)
 class DangerDiscardAnalysis:
-    """M2 discard analysis with its independent M4a danger assessment."""
-
     analysis: DiscardAnalysis
     danger: DangerAssessment
     tenpai: TenpaiAssessment
@@ -347,7 +326,6 @@ class DangerDiscardAnalysis:
 
     @property
     def tenpai_score(self) -> float:
-        """The shared opponent tenpai score retained alongside raw danger."""
         return self.tenpai.score
 
 
@@ -404,7 +382,6 @@ def parse_river(text: str) -> list[RiverEntry]:
 
 
 def format_river(river: list[int | RiverEntry]) -> str:
-    """Format a river while preserving order and compacting adjacent suits."""
     if not isinstance(river, list) or any(not _is_river_entry(entry) for entry in river):
         raise ValueError("river must be a list of tile indices or RiverEntry values")
     pieces: list[str] = []
@@ -429,9 +406,7 @@ def _numeric_suit(tile: int) -> int | None:
 
 
 def _wait_shapes(tile: int) -> list[tuple[str, tuple[int, ...], float]]:
-    """Return all standard shapes whose final tile can be ``tile``.
-
-    A side shape is ``penchan`` only when its two held tiles make an actual
+    """A side shape is ``penchan`` only when its two held tiles make an actual
     edge wait (12 waiting 3, or 89 waiting 7).  Thus 23 waiting 1 is a
     ryanmen shape, as it can also accept 4.
     """
@@ -455,15 +430,11 @@ def _wait_shapes(tile: int) -> list[tuple[str, tuple[int, ...], float]]:
     return shapes
 
 
-# One opponent hand, used as the draw size when turning the unseen pool into
-# a per-tile holding chance.
 _HAND_TILES = 16
 
 
 def deal_in_weight(tile: int, belief: tuple[int, ...], pool: int) -> float:
-    """Weighted chance one unseen hand is waiting on ``tile``.
-
-    Asking whether any copy of a tile is still unseen makes every tile with one
+    """Asking whether any copy of a tile is still unseen makes every tile with one
     copy left look alike.  This asks how a hand could be *waiting* on the tile
     instead: it walks the standard wait shapes above and weights each by the
     chance an opponent holds the tiles that shape needs.
@@ -492,7 +463,6 @@ def deal_in_weight(tile: int, belief: tuple[int, ...], pool: int) -> float:
 
 
 def _recent_river_indexes(river: list[int | RiverEntry]) -> set[int]:
-    """Return the newest third of a nonempty river, rounded up."""
     if not river:
         return set()
     recent = ceil(len(river) / 3)
@@ -500,7 +470,6 @@ def _recent_river_indexes(river: list[int | RiverEntry]) -> set[int]:
 
 
 def _shape_river_multiplier(required_tiles: tuple[int, ...], river: list[int | RiverEntry]) -> float:
-    """Discount once per distinct required kind found in the river."""
     recent = _recent_river_indexes(river)
     multiplier = 1.0
     for required in set(required_tiles):
@@ -512,7 +481,6 @@ def _shape_river_multiplier(required_tiles: tuple[int, ...], river: list[int | R
 
 
 def _suit_void_multiplier(tile: int, river: list[int | RiverEntry]) -> tuple[str | None, float]:
-    """Infer a likely kept suit from plain numeric-suit river counts."""
     suit = _numeric_suit(tile)
     numeric = [river_tile for river_tile in _river_tiles(river) if _numeric_suit(river_tile) is not None]
     if suit is None or len(numeric) < MIN_RIVER_NUMERIC:
@@ -526,7 +494,6 @@ def _suit_void_multiplier(tile: int, river: list[int | RiverEntry]) -> tuple[str
 
 
 def _flush_suit(opponent: OpponentView) -> int | None:
-    """Return the committed suit when all declared melds are in one suit."""
     if not opponent.melds:
         return None
     suits = {_numeric_suit(tile) for meld in opponent.melds for tile in meld_tiles(meld)}
@@ -536,7 +503,6 @@ def _flush_suit(opponent: OpponentView) -> int | None:
 
 
 def _flush_multiplier(tile: int, opponent: OpponentView) -> tuple[str | None, float]:
-    """Apply a simple flush read when the newest third avoids its meld suit."""
     suit = _flush_suit(opponent)
     recent_indexes = _recent_river_indexes(opponent.river)
     if suit is None or not recent_indexes or any(
@@ -575,9 +541,7 @@ def _validate_inputs(
 def danger_score(
     tile: int, opponent: OpponentView, visible: tuple[int, ...] | list[int], own_hand: tuple[int, ...] | list[int]
 ) -> DangerAssessment:
-    """Assess one discard against one opponent's publicly modeled hand read.
-
-    ``own_hand`` is the *post-discard* concealed hand: it excludes the one
+    """``own_hand`` is the *post-discard* concealed hand: it excludes the one
     copy of ``tile`` being discarded.  ``visible`` includes every public tile
     known to the caller, including ``opponent.river`` and ``opponent.melds``,
     but excludes ``own_hand`` and this discard.  Thus the unseen count is
@@ -598,7 +562,6 @@ def _danger_public_read(
     melds: tuple[MeldTiles, ...],
     declared_at: int | None,
 ) -> tuple[bool, tuple[WaitShape, ...], float, tuple[tuple[str, float], ...]]:
-    """Hoist shape weights and suit reads independent of private blockers."""
     opponent = OpponentView(list(river), list(melds), declared_at)
     if declared_at is not None and any(
         _river_tile(entry) == tile for entry in river[declared_at + 1 :]
@@ -660,7 +623,6 @@ def _danger_result(
     first: int,
     unseen: tuple[int, ...],
 ) -> tuple[float, tuple[WaitShape, ...], tuple[tuple[str, float], ...]]:
-    """Memoize the exact public read plus the wait's local tile blockers."""
     safe, shapes, global_multiplier, modifier_items = _danger_public_read(
         tile, river, melds, declared_at,
     )
@@ -730,7 +692,6 @@ def tenpai_score(opponent: OpponentView, turn: int | None = None) -> TenpaiAsses
 
 
 def _other_discard_counts(others_discards: tuple[int, ...] | list[int]) -> tuple[int, ...]:
-    """Accept either a 34-count vector or an ordered list of tile kinds."""
     if not isinstance(others_discards, (tuple, list)):
         raise ValueError("others_discards must be a list of tile kinds or 34 tile counts")
     if len(others_discards) == 34:
@@ -748,9 +709,7 @@ def _is_terminal(tile: int) -> bool:
 
 
 def fold_score(opponent: OpponentView, others_discards: tuple[int, ...] | list[int]) -> float:
-    """Estimate folding from the newest safety-shaped river discards.
-
-    A recent tedashi middle tile (3--7) gets zero weight because choosing it
+    """A recent tedashi middle tile (3--7) gets zero weight because choosing it
     from hand conflicts with a pure defensive fold.  Other safety signals use
     the strongest applicable weight: another player's matching discard (1),
     honor (0.6), then terminal (0.3).
@@ -786,9 +745,7 @@ def rank_discards(
     melds_declared: int = 0,
     turn: int | None = None,
 ) -> list[DangerDiscardAnalysis]:
-    """Attach M4a+ danger and tenpai state to M2-ranked discards.
-
-    ``turn`` defaults to the next opponent discard number, including called
+    """``turn`` defaults to the next opponent discard number, including called
     tiles. Raw danger and tenpai remain independent; ``expected_danger`` is only their
     convenience product.
     """

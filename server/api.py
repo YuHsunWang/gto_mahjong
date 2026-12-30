@@ -1,8 +1,4 @@
-"""FastAPI JSON layer over the taimahjong engine (W1 of docs/ui-plan.md).
-
-Wraps the existing quiz / endgame / trainer / EV / scoring entry points as
-JSON endpoints and (from W2 on) serves the static SPA.  EV grading stays
-synchronous — the client renders the frozen position with a "計算 EV 中"
+"""EV grading stays synchronous — the client renders the frozen position with a "計算 EV 中"
 state while the request runs, the same 3-state flow the Streamlit app uses.
 
 Run locally with::
@@ -89,9 +85,9 @@ from taimahjong.trainer import (
     TrainerWinDecision,
     evaluate_call,
     evaluate_kong,
+    evaluate_open_kong,
     play_trainer,
 )
-
 
 
 @asynccontextmanager
@@ -111,10 +107,6 @@ app = FastAPI(title="台灣麻將教室 API", lifespan=_lifespan)
 _RANDOM = SystemRandom()
 _MAX_SESSIONS = 64
 _MAX_ROLLOUT_WORKERS = 8
-
-
-# ---------------------------------------------------------------------------
-# Input parsing (compact tile notation, shared with the CLI / Streamlit app)
 
 
 def _tile_from_compact(text: str) -> int:
@@ -174,10 +166,6 @@ def _calibration_context():
 def _calibration() -> Calibration | None:
     """Compatibility accessor for tests and callers that only need the table."""
     return _calibration_context().calibration
-
-
-# ---------------------------------------------------------------------------
-# Serialization
 
 
 def _river_payload(river) -> list[dict[str, Any]]:
@@ -263,7 +251,6 @@ def _position_payload(position: QuizPosition) -> dict[str, Any]:
         "draws_remaining": position.draws_remaining,
         "is_dealer": position.is_dealer,
         "dealer_streak": position.dealer_streak,
-        "candidate_ev_gap": position.candidate_ev_gap,
     }
 
 
@@ -315,9 +302,7 @@ def _top_gap_payload(
 
 
 def _mistake_label_payload(label: MistakeLabel | None) -> dict[str, Any] | None:
-    """The optional Jev concept label, or ``None`` when it was not asked for.
-
-    ``None`` is the offline default: without ``TYPESAFE_API_KEY`` the client
+    """``None`` is the offline default: without ``TYPESAFE_API_KEY`` the client
     renders the same feedback it rendered before labels existed.
     """
     if label is None or label.label == "no_concept_error":
@@ -369,7 +354,6 @@ def _grade_payload(result: QuizGrade) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
 # Quiz + endgame drills (stateless: the seed reproduces the position)
 
 
@@ -430,7 +414,6 @@ def _new_seed(requested: int | None) -> int:
 
 
 def _engine(call, *args):
-    """Run an engine entry point, mapping its input errors to HTTP 422."""
     try:
         return call(*args)
     except (ValueError, RuntimeError) as error:
@@ -568,7 +551,6 @@ def attack_defense_grade(request: AttackDefenseGradeRequest) -> dict[str, Any]:
     return {"grade": result}
 
 
-# ---------------------------------------------------------------------------
 # Trainer sessions (in-memory, single-user local tool per docs/ui-plan.md)
 
 
@@ -589,9 +571,7 @@ class _TrainerSession:
 
 
 class _Precomputer:
-    """One daemon worker that computes a decision's grading inputs early.
-
-    Grading is slow (seconds of Monte Carlo), but its costly part does not
+    """Grading is slow (seconds of Monte Carlo), but its costly part does not
     depend on the player's choice, so it can run while the player thinks.
     Only the newest job matters in this single-user tool: submitting a job
     cancels the previous one if it has not started yet. A running job cannot
@@ -813,15 +793,16 @@ def trainer_get(session_id: str) -> dict[str, Any]:
 
 
 def _record(session: _TrainerSession, feedback: dict[str, Any]) -> None:
-    top_pair = feedback.get("top1_vs_top2")
-    chosen = feedback.get("chosen")
-    # Match the UI's ≈ marker: uncertainty applies only to the top pair.
-    tied = (
-        feedback.get("ranking_state", "clear") != "clear"
-        and top_pair is not None
-        and chosen is not None
-        and chosen["discard"] in (top_pair["top_discard"], top_pair["runner_up_discard"])
-    )
+    # Match the UI's 差不多 (choiceIsUnresolved in stats.js): it applies only to
+    # the options the model cannot tell apart.
+    if feedback["kind"] in ("call", "kong"):
+        in_pair = feedback["choice"] in feedback["indistinguishable_indices"]
+    else:
+        pair, chosen = feedback.get("top1_vs_top2"), feedback.get("chosen")
+        in_pair = bool(pair and chosen) and chosen["discard"] in (
+            pair["top_discard"], pair["runner_up_discard"],
+        )
+    tied = feedback.get("ranking_state", "clear") != "clear" and in_pair
     session.score["decisions"] += 1
     session.score["best"] += int(feedback["verdict"] == "best" or tied)
     session.score["loss"] += 0.0 if tied else feedback["ev_loss"]
@@ -908,20 +889,20 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
             if request.action != "win" or request.option not in (0, None):
                 raise HTTPException(status_code=422, detail="current decision expects action=win with option 0 (胡) or null (過)")
             # 胡／過 is not graded: it adds no feedback and no scorecard entry.
-            session.current = _engine(_advance_session, session, request.option == 0)
-            session.feedback = None
-            session.step += 1
-            _start_precompute(session)
-            return _session_payload(session_id, session)
+            feedback = None
+            next_item = _engine(_advance_session, session, request.option == 0)
         elif isinstance(item, TrainerCallDecision):
             if request.action != "call":
                 raise HTTPException(status_code=422, detail="current decision expects action=call")
             choice = _validate_option(item.options, request.option)
             evaluation = _await_precompute(session)
-            if not isinstance(evaluation, CallEvaluation):
+            if choice is not None and item.options[choice].kind == "kong":
+                evaluation = evaluate_open_kong(item, choice, scheme=scheme, analysis=analysis)
+            elif not isinstance(evaluation, CallEvaluation):
                 evaluation = evaluate_call(item, scheme=scheme, analysis=analysis)
-            result = evaluation.verdict_for(choice)
-            feedback = {
+            # A 大明槓 the simulation cannot settle is not graded, like 胡／過.
+            result = None if evaluation is None else evaluation.verdict_for(choice)
+            feedback = None if result is None else {
                 "kind": "call",
                 "choice": choice,
                 "verdict": result.verdict,
@@ -944,14 +925,11 @@ def trainer_act(session_id: str, request: TrainerActRequest) -> dict[str, Any]:
 
         session.current = next_item
         _start_precompute(session)
-        _record(session, feedback)
+        if feedback is not None:
+            _record(session, feedback)
         session.feedback = feedback
         session.step += 1
         return _session_payload(session_id, session)
-
-
-# ---------------------------------------------------------------------------
-# Stateless analysis: EV ranking and hand scoring
 
 
 class EvOpponentRequest(ApiRequest):
@@ -959,10 +937,10 @@ class EvOpponentRequest(ApiRequest):
     melds: str = ""
     declared_at: int | None = None
     discard_count: int | None = Field(default=None, ge=0)
-    # Whether the modeled opponent is the dealer. Settlement always treats one
-    # seat as the dealer, so leaving this unset does not remove the premium —
-    # it lands on whichever seat the sampler filled first, and the defensive
-    # loss estimate then prices that same opponent as a non-dealer.
+    # Settlement always treats one seat as the dealer, so leaving this unset
+    # does not remove the premium — it lands on whichever seat the sampler
+    # filled first, and the defensive loss estimate then prices that same
+    # opponent as a non-dealer.
     is_dealer: bool = False
     dealer_streak: int = Field(default=0, ge=0, le=32)
 
@@ -1154,7 +1132,6 @@ def score_endpoint(request: ScoreRequest) -> dict[str, Any]:
     return _engine(run)
 
 
-# ---------------------------------------------------------------------------
 # Tile acceptance (進張) for the teaching section — pure efficiency, no EV/Monte
 # Carlo, so it is fast and deterministic.
 

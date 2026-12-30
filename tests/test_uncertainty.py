@@ -229,8 +229,6 @@ def test_exhaustive_ranking_needs_no_pilot_and_builds_one_base(monkeypatch):
     assert seeds == [23]
 
 
-# --- Weighted estimators (simulation-math §2, §4.3, §6, §7) ------------------
-#
 # None of these are wired into production yet: §2's importance weighting is
 # still unimplemented, so `ev.py` runs entirely on the equal-weight path. They
 # exist so that the weighted path starts from the formulas the document

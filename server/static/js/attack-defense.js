@@ -9,7 +9,6 @@ import { record, summary } from './stats.js';
 const MODE = 'attack-defense';
 const STATS_SCHEME = 'drill'; // No payout-dependent grading in this mode.
 
-// `content` is text, or a list mixing text with drawn tiles.
 function textEl(tag, content, className = '') {
   const el = document.createElement(tag);
   el.className = className;

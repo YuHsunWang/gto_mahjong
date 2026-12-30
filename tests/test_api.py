@@ -1,4 +1,4 @@
-"""Endpoint coverage for the FastAPI layer (W1 of docs/ui-plan.md)."""
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -211,7 +211,7 @@ def test_trainer_session_flow_discard_scorecard_and_reload(client):
             break
         if decision["type"] == "discard":
             move = {"step": state["step"], "action": "discard", "tile": _some_hand_tile(decision["position"])}
-        else:  # kong or call: exercise the pass path
+        else:
             move = {"step": state["step"], "action": decision["type"], "option": None}
         acted = client.post(
             f"/api/trainer/{session_id}/act",
@@ -699,15 +699,20 @@ def test_trainer_terminal_payload_reveals_winning_hand_and_tai(client, monkeypat
     assert score["value"] == 3 + score["total_tai"]
 
 
+@pytest.mark.parametrize("option", [None, 0])
 @pytest.mark.parametrize("kind", ["call", "kong"])
-def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monkeypatch, kind):
+def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monkeypatch, kind, option):
     from types import SimpleNamespace
     from taimahjong import trainer
     from taimahjong.analysis import AnalysisContext
 
     position = next(trainer.play_trainer(1)).position
     if kind == "call":
-        decision = trainer.TrainerCallDecision(position, 0, 1, (trainer.CallOption("pon", (0, 0, 0), (0, 0)),))
+        pair = next(tile for tile, count in enumerate(position.hand) if count >= 2)
+        waiting = list(position.hand)  # a call is offered before drawing: one tile fewer
+        waiting[next(tile for tile, count in enumerate(waiting) if count and tile != pair)] -= 1
+        option_pon = trainer.CallOption("pon", (pair,) * 3, (pair,) * 2)
+        decision = trainer.TrainerCallDecision(replace(position, hand=tuple(waiting)), pair, 1, (option_pon,))
         estimate = lambda ev: SimpleNamespace(net_ev=ev, trial_values=(ev,) * 4, trial_strata=())
         monkeypatch.setattr(trainer, "_option_rank", lambda *_args: (10.0, 0))
         monkeypatch.setattr(trainer, "_pass_estimate", lambda *_args: estimate(1.0))
@@ -725,8 +730,10 @@ def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monke
     assert next(generator) is decision
     session = api._TrainerSession(1, 0, 0, generator, decision, AnalysisContext())
     api._store_session("refined-options", session)
-    response = client.post("/api/trainer/refined-options/act", json={"step": 0, "action": kind, "option": None})
+    response = client.post("/api/trainer/refined-options/act", json={"step": 0, "action": kind, "option": option})
     assert response.status_code == 200
+    # 差不多 costs nothing here either, whichever of the two was taken.
+    assert response.json()["scorecard"] == {"decisions": 1, "best": 1, "loss": 0.0}
     feedback = response.json()["feedback"]
     assert feedback["pass_ev"] == 1.0
     assert feedback["option_evs"] == [0.95]
@@ -735,6 +742,44 @@ def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monke
     assert feedback["ranking_state"] == ("marginal" if kind == "call" else "uncertain")
     assert feedback["ranking_uncertain"] is True
     assert feedback["indistinguishable_indices"] == [None, 0]
+
+
+@pytest.mark.parametrize("settled", [True, False])
+def test_a_taken_open_kong_stops_for_a_grade_only_when_it_is_settled(client, monkeypatch, settled):
+    from types import SimpleNamespace
+    from taimahjong import trainer
+    from taimahjong.analysis import AnalysisContext
+
+    position = next(trainer.play_trainer(1)).position
+    options = (trainer.CallOption("kong", (0,) * 4, (0,) * 3), trainer.CallOption("pon", (0,) * 3, (0,) * 2))
+    decision = trainer.TrainerCallDecision(position, 0, 1, options)
+    estimate = lambda ev: SimpleNamespace(
+        net_ev=ev, trial_values=(ev + 0.1, ev - 0.1) * 4, trial_strata=tuple(range(8)),
+    )
+    monkeypatch.setattr(trainer, "_option_rank", lambda *_args: (0.0, 1))
+    monkeypatch.setattr(trainer, "_pass_estimate", lambda *_args: estimate(1.0))
+    monkeypatch.setattr(trainer, "_refine_call_discard", lambda *_args: estimate(0.0))
+    monkeypatch.setattr(trainer, "_open_kong_estimate", lambda *_args: (-1.0 if settled else 1.0, 0.1))
+    sent = []
+
+    def game():
+        sent.append((yield decision))
+        yield trainer.TrainerDecision(position)
+
+    generator = game()
+    assert next(generator) is decision
+    session = api._TrainerSession(1, 0, 0, generator, decision, AnalysisContext())
+    api._store_session("open-kong", session)
+    body = client.post("/api/trainer/open-kong/act", json={"step": 0, "action": "call", "option": 0}).json()
+    assert sent == [0]
+    assert (body["step"], body["decision"]["type"]) == (1, "discard")
+    if not settled:
+        assert body["feedback"] is None
+        assert body["scorecard"] == {"decisions": 0, "best": 0, "loss": 0.0}
+        return
+    assert body["feedback"]["verdict"] == "mistake"
+    assert body["feedback"]["option_evs"] == [pytest.approx(-1.0), 0.0]
+    assert body["scorecard"] == {"decisions": 1, "best": 0, "loss": pytest.approx(2.0)}
 
 
 @pytest.mark.parametrize("option,took", [(0, True), (None, False)])

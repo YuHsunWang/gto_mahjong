@@ -4,7 +4,8 @@ A decision is kept only if, under both payout schemes,
 
 1. it passes the mode's teaching filter (the same one as before);
 2. whichever tile the player picks, the shown grade has a clear ranking; and
-3. a fresh, larger simulation still puts the same discard clearly first.
+3. a fresh, larger simulation still puts the same discard clearly ahead of
+   every other legal discard.
 
 Check 3 uses its own seed. Without it, check 2 would favour lucky draws.
 
@@ -12,7 +13,7 @@ Run it again whenever the evaluator, the self-play policy or the calibration
 changes. Finished games are kept in --work, so an interrupted run continues.
 
     PYTHONPATH=. python scripts/build_drill_bank.py --work <dir>
-    PYTHONPATH=. python scripts/build_drill_bank.py --check   # re-grade all stored questions
+    PYTHONPATH=. python scripts/build_drill_bank.py --check   # apply 2 and 3 to all stored questions
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from pathlib import Path
 from taimahjong import drill_bank, endgame, quiz
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
 from taimahjong.config import GameConfig
-from taimahjong.ev import evaluate_discard, paired_delta_moments
+from taimahjong.ev import ev_rank, evaluate_discard, paired_delta_moments
 from taimahjong.tiles import format_tiles
 
 SCHEMES = ("3-1", "5-2")
@@ -57,23 +58,45 @@ def _every_answer_is_clear(position, context) -> bool:
 
 
 def _confirmed(position, context) -> bool:
-    ranked = quiz._rank(position, analysis=context)
+    """The answer beats every other legal discard, not only the shown runner-up.
+
+    The shown ranking prices a few survivors, so any tile may turn out best here.
+    Those clearly behind at the grading budget are done; the runner-up and the
+    rest are settled at CONFIRM_SIMS.
+    """
+    minimum = quiz.scaled_threshold(quiz.EV_EFFECT_SIZE_MIN, context.game.scheme)
+    answer, runner_up = (entry.discard for entry in quiz._rank(position, analysis=context)[:2])
+    shared = (
+        [opponent.view() for opponent in position.opponents],
+        position.public_counts, len(position.own_melds) + len(position.own_kongs),
+        position.draws_remaining,
+    )
+    options = {
+        "seed": quiz._evaluation_seed(position) + CONFIRM_SEED_OFFSET,
+        "context_template": quiz._score_template(position),
+        "calibration": context.calibration.calibration,
+        "opponent_shanten": context.calibration.opponent_shanten,
+        "scheme": context.game.scheme,
+    }
+
+    def behind(best, other) -> bool:
+        gap = paired_delta_moments(best, other)
+        return gap.crosses_zero is False and gap.mean >= minimum
 
     def fresh(tile: int):
-        return evaluate_discard(
-            position.hand, tile, [opponent.view() for opponent in position.opponents],
-            position.public_counts, len(position.own_melds) + len(position.own_kongs),
-            position.draws_remaining, CONFIRM_SIMS,
-            quiz._evaluation_seed(position) + CONFIRM_SEED_OFFSET,
-            quiz._score_template(position),
-            calibration=context.calibration.calibration,
-            opponent_shanten=context.calibration.opponent_shanten,
-            scheme=context.game.scheme,
-        )
+        return evaluate_discard(position.hand, tile, *shared, sims=CONFIRM_SIMS, **options)
 
-    gap = paired_delta_moments(fresh(ranked[0].discard), fresh(ranked[1].discard))
-    minimum = quiz.scaled_threshold(quiz.EV_EFFECT_SIZE_MIN, context.game.scheme)
-    return gap.crosses_zero is False and gap.mean >= minimum
+    every = {
+        entry.discard: entry
+        for entry in ev_rank(position.hand, *shared, sims=quiz.REFINE_SIMS, exhaustive=True, **options)
+        if not entry.is_fold
+    }
+    unsettled = [
+        tile for tile, entry in every.items()
+        if tile != answer and (tile == runner_up or not behind(every[answer], entry))
+    ]
+    best = fresh(answer)
+    return all(behind(best, fresh(tile)) for tile in unsettled)
 
 
 def _accept(mode: str, position, contexts) -> dict | None:
@@ -127,6 +150,7 @@ def _stored_is_clear(job: tuple[str, int]) -> tuple[str, int, bool]:
     question, position = drill_bank.question(mode, number)
     return mode, number, all(
         _every_answer_is_clear(position, context)
+        and _confirmed(position, context)
         and (mode != "endgame" or endgame._tag(quiz._full_rank(position, analysis=context)) == question.tag(scheme))
         for scheme, context in _contexts().items()
     )
@@ -136,7 +160,7 @@ def _check(processes: int) -> None:
     jobs = [(mode, number) for mode in drill_bank.MODES for number in range(1, len(drill_bank.load()[mode]) + 1)]
     with Pool(processes) as pool:
         bad = [(mode, number) for mode, number, clear in pool.imap_unordered(_stored_is_clear, jobs) if not clear]
-    print(f"checked {len(jobs)} questions; no longer clear: {sorted(bad)}")
+    print(f"checked {len(jobs)} questions; no longer accepted: {sorted(bad)}")
     if bad:
         raise SystemExit(1)
 

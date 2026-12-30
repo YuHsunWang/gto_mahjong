@@ -46,7 +46,6 @@ DEFAULT_CASE_COUNTS = (8, 13, 20, 26)
 DEFAULT_WORLD_COUNTS = (20, 100, 400)
 DEFAULT_PROFILES = ("EEEE", "SESS", "SEES")
 
-# (role, alternative) -> per-case, per-world paired deviation gain.
 GainMatrix = dict[tuple[int, str], tuple[tuple[float, ...], ...]]
 
 
@@ -96,9 +95,7 @@ def half_width(
     seed: int,
     confidence: float = 0.95,
 ) -> float:
-    """Cluster bootstrap over ``cases``, each averaged over its ``worlds``.
-
-    The maximum over deviations is taken inside each resample, exactly as in
+    """The maximum over deviations is taken inside each resample, exactly as in
     :meth:`EmpiricalGame.regret_interval`, so the interval keeps covering the
     selection of which role's deviation looked best.
     """
@@ -181,9 +178,7 @@ def report_variance_split(matrices: GainMatrix, sims: int) -> tuple[int, str]:
 
 
 def fit_exponent(sizes: list[int], widths: list[float]) -> float:
-    """Least-squares slope of log(half-width) against log(size).
-
-    ``-0.5`` is the square-root rule the plan assumes; much flatter means the
+    """``-0.5`` is the square-root rule the plan assumes; much flatter means the
     axis does not buy what the plan expects.
     """
     xs = [log(size) for size in sizes]
@@ -204,7 +199,6 @@ def scaling_table(
     resamples: int,
     seed: int,
 ) -> dict[tuple[int, int], float]:
-    """Mean half-width over ``subsets`` fresh (case, world) subsamples."""
     table: dict[tuple[int, int], float] = {}
     for case_count in case_counts:
         for world_count in world_counts:

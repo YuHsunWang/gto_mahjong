@@ -1,5 +1,3 @@
-"""Command-line entry point."""
-
 from __future__ import annotations
 
 import argparse
@@ -74,9 +72,7 @@ def _parse_opponent_melds(text: str | None) -> list[tuple[int, int, int]]:
 
 
 def _opponent_view(args, number: int = 1) -> OpponentView:
-    """Build one modeled opponent from the shared --opp[-N]-* flags.
-
-    Dealer identity is part of that state: settlement always applies the 莊 and
+    """Dealer identity is part of that state: settlement always applies the 莊 and
     連莊 premium to one seat, so leaving an opponent unflagged does not remove
     the premium, it just hands it to whichever seat the sampler filled first.
     """

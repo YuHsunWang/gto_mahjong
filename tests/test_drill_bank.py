@@ -1,8 +1,11 @@
 """The stored drill questions still show their table and still have one clear answer."""
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
+from scripts import build_drill_bank
 from server import api
 from taimahjong import drill_bank, endgame, quiz
 from taimahjong.analysis import AnalysisContext, CalibrationProvider
@@ -40,12 +43,26 @@ def test_questions_replay_to_the_stored_hand(mode):
 
 
 def test_a_stale_question_is_refused(monkeypatch):
-    monkeypatch.setattr(drill_bank, "game_positions", lambda seed: drill_bank_positions)
-    drill_bank_positions = [drill_bank.question("quiz", 1)[1]] * 200
+    other_table = [drill_bank.question("quiz", 1)[1]] * 200
+    monkeypatch.setattr(drill_bank, "game_positions", lambda seed: other_table)
     drill_bank.question.cache_clear()
     with pytest.raises(RuntimeError, match="rebuild"):
         drill_bank.question("quiz", 2)
     drill_bank.question.cache_clear()
+
+
+@pytest.mark.parametrize(("third", "kept"), [(1.0, True), (4.0, False)])
+def test_a_question_is_kept_only_if_no_other_tile_wins_the_second_simulation(monkeypatch, third, kept):
+    # Shown order 0, 1, 2; under the fresh seed only the third tile may move up.
+    def entry(tile, ev):
+        return SimpleNamespace(discard=tile, is_fold=False, trial_values=(ev,) * 4, trial_strata=())
+
+    fresh = [entry(0, 3.0), entry(1, 2.0), entry(2, third)]
+    monkeypatch.setattr(quiz, "_rank", lambda *_args, **_kwargs: fresh)
+    monkeypatch.setattr(build_drill_bank, "ev_rank", lambda *_args, **_kwargs: fresh)
+    monkeypatch.setattr(build_drill_bank, "evaluate_discard", lambda _hand, tile, *_args, **_kwargs: fresh[tile])
+    position = drill_bank.question("quiz", 1)[1]
+    assert build_drill_bank._confirmed(position, AnalysisContext()) is kept
 
 
 def test_a_question_keeps_its_table_and_number_under_both_schemes(monkeypatch):
@@ -57,15 +74,17 @@ def test_a_question_keeps_its_table_and_number_under_both_schemes(monkeypatch):
         for scheme in ("3-1", "5-2")
     ]
     assert shown[0] == shown[1]
-    assert shown[0]["seed"] == 3  # what the player sees, and what grading takes back
+    assert shown[0]["seed"] == 3
 
 
 def test_grading_waits_for_the_ranking_started_with_the_question(monkeypatch):
     monkeypatch.setattr(quiz, "REFINE_SIMS", 3)
     monkeypatch.setattr(api, "_PRECOMPUTER", api._Precomputer())
+    monkeypatch.setattr(api, "_DRILL_RANKING", None)
     quiz._display_rank_cached.cache_clear()
     client = TestClient(api.app)
     position = client.post("/api/quiz/new", json={"seed": 1}).json()["position"]
+    assert api._DRILL_RANKING is not None, "the ranking starts before the player answers"
     tile = next(tile for tile, count in enumerate(position["hand"]) if count)
     assert client.post("/api/quiz/grade", json={"seed": 1, "tile": tile}).status_code == 200
     assert quiz._display_rank_cached.cache_info().misses == 1

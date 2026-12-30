@@ -1,7 +1,6 @@
 """Browser check: a discard flies to the river and the other seats play one at a time.
 
 Run from the repo root: PYTHONPATH=. python tests/check_motion_browser.py
-It starts its own server.
 """
 
 import subprocess
@@ -14,7 +13,6 @@ from playwright.sync_api import sync_playwright
 PORT = 8767
 URL = f"http://127.0.0.1:{PORT}"
 LONG = 120_000
-# Log every flight: which river the tile lands in, and how far it travelled.
 RECORD = """(() => {
   window.flights = [];
   const animate = Element.prototype.animate;
@@ -26,6 +24,7 @@ RECORD = """(() => {
         river: river.className.match(/river--(\\w+)/)[1], distance: Math.hypot(x, y),
         placed: document.querySelectorAll('.river > .tile').length,
         playable: document.querySelectorAll('.table-hand button').length,
+        evidence: document.querySelectorAll('.public-evidence').length,
       });
     }
     return animate.call(this, frames, options);
@@ -88,6 +87,9 @@ def main():
                         for turn in turns], (others, played)
                     assert any(not event["retained"] for event in played), "the seed must cover a claim"
                     assert all(flight["playable"] == 0 for flight in others), "no discarding during the others' turns"
+                    # The evidence list covers all these discards, so it would name tiles not thrown yet.
+                    assert all(flight["evidence"] == 0 for flight in others), others
+                    assert page.locator(".public-evidence").count() == 1, "it is back for the decision"
                     # 跳過 goes straight to the next decision.
                     discard(page)
                     page.wait_for_selector(".verdict", timeout=LONG)

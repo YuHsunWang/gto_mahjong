@@ -1,4 +1,4 @@
-// The two coaches. The player picks one in the lobby; the choice changes the
+// The player picks one of the two coaches in the lobby; the choice changes the
 // pictures, never a score. Names live only here.
 
 import { COACH_LAYERS } from './coach-layers.js';
@@ -26,7 +26,6 @@ export function setCoach(id) {
   try { localStorage.setItem(KEY, id); } catch (_) {}
 }
 
-// `picture` is the file name of an expression.
 export function portraitEl(picture, coach = currentCoach()) {
   const img = document.createElement('img');
   img.className = 'coach-portrait';
@@ -76,7 +75,7 @@ export function poseEl(coach = currentCoach()) {
 
 const GRADED = ['best', 'good', 'inaccuracy', 'mistake'];
 
-// The portrait beside a verdict. A pick the model cannot rank gets the thinking face.
+// A pick the model cannot rank gets the thinking face.
 export function withCoach(el, verdict) {
   const expression = GRADED.includes(verdict) ? verdict : 'thinking';
   el.classList.add('coach-verdict');

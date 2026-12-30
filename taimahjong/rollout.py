@@ -1,5 +1,3 @@
-"""Single-trial terminal rollouts with coherent four-seat settlement."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -38,9 +36,7 @@ MIXTURE_TOLERANCE = 1e-9
 
 @dataclass(frozen=True)
 class CalibratedRonClaim:
-    """RON probability plus either legacy value or a physically scored hand.
-
-    Calibration prices every non-acting opponent at its marginal rate, whatever
+    """Calibration prices every non-acting opponent at its marginal rate, whatever
     its sampled hand; the hand only values the ron.  The acting seat's actual
     hand decides its claim physically.
     """
@@ -90,9 +86,7 @@ class TerminalResult:
 
 @dataclass(frozen=True)
 class TerminalMixture:
-    """The conditional terminal distribution of one sampled world.
-
-    A trial samples the hidden hands and the wall order; it does not sample
+    """A trial samples the hidden hands and the wall order; it does not sample
     whether a priced RON claim fires.  Keeping those claims as probabilities
     makes the trial contribute ``E[X | H, U]`` instead of ``X`` itself, which
     by the total-variance decomposition can only lower the estimator's
@@ -127,7 +121,6 @@ class TerminalMixture:
         return (totals[0], totals[1], totals[2], totals[3])
 
     def probability(self, *kinds: str) -> float:
-        """Total probability of the named outcome kinds."""
         unknown = set(kinds) - OUTCOME_KINDS
         if unknown:
             raise ValueError(f"unknown terminal kinds: {sorted(unknown)}")
@@ -138,9 +131,7 @@ class TerminalMixture:
         )
 
     def expected_value_units(self, *kinds: str) -> float:
-        """Probability-weighted hand value over the named kinds.
-
-        Weighted by probability, not renormalized: dividing by
+        """Weighted by probability, not renormalized: dividing by
         :meth:`probability` gives the conditional mean value of those kinds.
         """
         unknown = set(kinds) - OUTCOME_KINDS
@@ -154,7 +145,6 @@ class TerminalMixture:
 
     @property
     def sole(self) -> TerminalResult:
-        """The one certain terminal, for callers that price no claim."""
         if len(self.outcomes) != 1:
             raise ValueError(
                 "terminal mixture holds several outcomes; collapsing it here "
@@ -271,9 +261,7 @@ def _calibrated_claim_probabilities(
     acting_seat: int,
     calibrated_ron: CalibratedRon,
 ) -> tuple[dict[int, float], dict[int, CalibratedRonClaim]]:
-    """Per-seat RON probabilities for one discard, plus the claims behind them.
-
-    The acting seat is the one seat whose claim is physical rather than
+    """The acting seat is the one seat whose claim is physical rather than
     priced: the hand it actually holds decides whether it can win.  When it
     can, the house's nearest-claim priority still applies: seats between the
     discarder and the actor take their priced share first, the actor takes
@@ -325,9 +313,7 @@ def _winner_distribution(
     discarder: int,
     rules: RulesConfig,
 ) -> dict[tuple[int, ...], float]:
-    """Exact distribution over RON winner sets for one discard.
-
-    Calibration records only the actual winner, so the seat probabilities are
+    """Calibration records only the actual winner, so the seat probabilities are
     already mutually exclusive and must not pass through claim arbitration a
     second time.  Independently fitted rows can sum above one; in that case
     proportional normalization preserves their relative weights and leaves a
@@ -393,7 +379,6 @@ def _calibrated_ron_terminal(
     wall_remaining: int | None = None,
     rules: RulesConfig = DEFAULT_RULES,
 ) -> TerminalResult:
-    """Settle one already-decided calibrated RON winner set."""
     deltas = [0, 0, 0, 0]
     values: list[int] = []
     for winner in winners:
@@ -469,9 +454,7 @@ def resolve_terminal_distribution(
     wall_remaining: int | None = None,
     opening_live_draw: bool = False,
 ) -> TerminalMixture:
-    """Sample one wall order and return its whole terminal distribution.
-
-    The wall order and the hidden hands come from ``rng``; the priced RON
+    """The wall order and the hidden hands come from ``rng``; the priced RON
     claims do not.  Instead the trial carries a surviving-mass weight: at every
     discard the claim distribution takes its share of that mass and the rest of
     the trial continues with what is left, so one world yields ``E[X | H, U]``
@@ -518,7 +501,6 @@ def resolve_terminal_distribution(
     survival = 1.0
 
     def claim_ron(current: int, tile: int, wall_remaining: int | None = None) -> bool:
-        """Take the RON branches of one discard; True once no mass survives."""
         nonlocal survival
         if calibrated_ron is None:
             claims = _ron_claims(trial_players, current, tile, rules)
@@ -683,9 +665,7 @@ def resolve_terminal(
     wall_remaining: int | None = None,
     opening_live_draw: bool = False,
 ) -> TerminalResult:
-    """One coherent terminal payment, for worlds that leave nothing uncertain.
-
-    Kept for fixtures and for callers whose claims are all certain.  It raises
+    """Kept for fixtures and for callers whose claims are all certain.  It raises
     on a genuine mixture rather than collapsing it, because collapsing would
     reintroduce exactly the coin toss that
     :func:`resolve_terminal_distribution` removed.

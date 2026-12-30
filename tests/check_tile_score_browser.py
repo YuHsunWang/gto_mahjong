@@ -10,8 +10,6 @@ coach rail's option rows must match the badges tile for tile.
 
 The payout scheme is chosen before a drill starts and holds until the player
 leaves: a question set under one scheme must never be graded under another.
-
-Uses the existing phone checker and installed Playwright; no new dependency.
 """
 
 import argparse
@@ -214,7 +212,6 @@ def run_quiz_case(browser, url, seed, pick, scheme, shots):
 
 
 def run_trainer_case(browser, url, seed, pick, scheme, shots):
-    """整場 feeds the same badges from the act response's feedback."""
     context = browser.new_context(viewport={"width": 1280, "height": 800})
     try:
         page = context.new_page()

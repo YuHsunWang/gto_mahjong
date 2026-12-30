@@ -105,9 +105,7 @@ def run(*, cases: int, sims: int, seed: int, base: str = BASE_PROFILE[0], checkp
 def run_experiment(*, parameters: dict, cases: int, corpus_builder, profile_list,
                    fingerprint: str, finish, make_report, checkpoint: Path | None = None,
                    resume: bool = False) -> dict:
-    """Shared corpus storage, atomic per-case checkpoints, CRN and resume loop.
-
-    Each finish callback receives the identical wall for a case-world pair and
+    """Each finish callback receives the identical wall for a case-world pair and
     returns absolute-seat payoffs. Report callbacks receive actor-relative rows.
     """
     run_started = perf_counter()

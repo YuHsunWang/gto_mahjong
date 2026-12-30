@@ -1,6 +1,5 @@
-// 整場 (trainer): play a full hand with per-decision EV feedback and a
-// persistent scorecard. Sessions live server-side; the session id is kept in
-// sessionStorage so a page reload resumes the same hand.
+// Sessions live server-side; the session id is kept in sessionStorage so a
+// page reload resumes the same hand.
 
 import { post, get, showError } from './api.js';
 import { portraitEl } from './coach.js';
@@ -25,7 +24,6 @@ function callLabel(option) {
   return CALL_LABELS[option.kind];
 }
 
-// The labels below are lists of text and drawn tiles, ready for append().
 function kongLabel(option) {
   return [option.kind === 'concealed' ? '暗槓 ' : '加槓 ', tileMark(option.tile)];
 }
@@ -34,7 +32,10 @@ function optionLabel(decision, choice) {
   const isCall = decision.type === 'call';
   if (choice === null) return [isCall ? '過' : '不槓'];
   const option = decision.options[choice];
-  return isCall ? [`${callLabel(option)} `, ...option.meld.map(tileMark)] : kongLabel(option);
+  if (!isCall) return kongLabel(option);
+  // One tile names a 大明槓 too, as for 暗槓 and 加槓: four overran the phone rail.
+  const tiles = option.kind === 'kong' ? option.meld.slice(0, 1) : option.meld;
+  return [`${callLabel(option)} `, ...tiles.map(tileMark)];
 }
 
 function choiceLabel(decision, feedback) {
@@ -63,13 +64,13 @@ function outcomeTitle(decision) {
 }
 
 export function trainerScreen(root) {
-  let state = null; // last server session payload
-  let phase = 'boot'; // boot | failed | awaiting | acting | feedback | turns | review
+  let state = null;
+  let phase = 'boot';
   let frozen = null; // decision being shown during acting/feedback/review
   let feedback = null;
-  let history = []; // this hand's graded decisions: { decision, feedback }
+  let history = [];
   let reviewIndex = null;
-  let retry = null; // what 再試一次 repeats after a failed start or resume
+  let retry = null;
   // A reply that lands after leaving must not draw over the next screen.
   let left = false;
   window.addEventListener('hashchange', () => {
@@ -81,16 +82,25 @@ export function trainerScreen(root) {
 
   // Kept beside the session id so a reload on the result screen keeps the review.
   function saveHistory() {
-    try {
-      sessionStorage.setItem(HISTORY_KEY, JSON.stringify({ id: state.session_id, items: history }));
-    } catch {
-      // The review is a convenience; a full or blocked store must not stop play.
-    }
+    write('sessionStorage', HISTORY_KEY, JSON.stringify({ id: state.session_id, items: history }));
+  }
+
+  // A reply can land after the player left and came back, so another screen may
+  // have saved decisions of this hand, or started the next one, in the meantime.
+  function addToHistory(item) {
+    if (read('sessionStorage', SESSION_KEY) !== state.session_id) return;
+    const known = [...loadHistory(state.session_id), ...history, item];
+    // Entries saved before they carried a step are earlier in the hand; their
+    // decision tells them apart, so one key cannot swallow them all.
+    const key = (entry) => entry.step ?? JSON.stringify(entry.decision);
+    history = [...new Map(known.map((entry) => [key(entry), entry])).values()]
+      .sort((a, b) => (a.step ?? -1) - (b.step ?? -1));
+    saveHistory();
   }
 
   function loadHistory(sessionId) {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(HISTORY_KEY));
+      const saved = JSON.parse(read('sessionStorage', HISTORY_KEY));
       return saved?.id === sessionId ? saved.items : [];
     } catch {
       return [];
@@ -116,7 +126,6 @@ export function trainerScreen(root) {
     else retry = openTable; // still holds the chosen number, and clears it once dealt
   }
 
-  // Returns whether this screen now shows the new hand.
   async function start(seed, humanSeat, dealerStreak) {
     phase = 'boot';
     render();
@@ -128,6 +137,7 @@ export function trainerScreen(root) {
       write('sessionStorage', SESSION_KEY, state.session_id);
       history = [];
       saveHistory();
+      if (state.decision.type === 'outcome') recordHand(); // over before your first turn
     } catch (error) {
       if (left) return false;
       showError(error);
@@ -179,7 +189,6 @@ export function trainerScreen(root) {
     render();
   }
 
-  // Show the opponents' discards since public event `since`, then the decision.
   async function playTurns(since) {
     if (left) return;
     frozen = null;
@@ -214,22 +223,22 @@ export function trainerScreen(root) {
     if (frames.length) dropDrawnTile(root);
   }
 
-  // `from` is where a discarded tile was in the hand.
   async function act(move, computingText, from = null) {
     frozen = state.decision;
+    const { step } = state;
     phase = 'acting';
     render(computingText, move);
     flyOwnDiscard(root, from);
     try {
       state = await post(`/api/trainer/${state.session_id}/act`, {
-        step: state.step, ...move, ...schemeParams(state.scheme.id),
+        step, ...move, ...schemeParams(state.scheme.id),
       });
       feedback = state.feedback;
-      // 胡／過 is not graded (no feedback), so it skips the feedback screen.
+      // 胡／過, and a 大明槓 the model cannot settle, are not graded (no
+      // feedback), so they skip the feedback screen.
       if (feedback) {
         record('trainer', feedback, state.scheme.id);
-        history.push({ decision: frozen, feedback });
-        saveHistory();
+        addToHistory({ step, decision: frozen, feedback });
       }
       if (state.decision.type === 'outcome') {
         recordHand();
@@ -466,7 +475,10 @@ export function trainerScreen(root) {
       seed: state.seed,
       metadata: state,
     });
-    rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    // The record already holds every discard, so it waits until the last one is shown.
+    if (phase !== 'turns') {
+      rail.querySelector('.rail-folds').append(publicEvidenceEl(frozen || state.decision));
+    }
     shell.append(board, rail);
     return shell;
   }
@@ -539,13 +551,14 @@ export function trainerScreen(root) {
     return bar;
   }
 
-  // The choices of a call or kong for the coach, highest estimate first.
+  // The choices of a call or kong for the coach, highest estimate first. An
+  // offered 大明槓 the player did not take has no estimate and no row.
   function answerRows(decision) {
     return [null, ...decision.options.keys()].map((index) => ({
       index,
       ev: index === null ? feedback.pass_ev : feedback.option_evs[index],
       label: () => optionLabel(decision, index),
-    })).sort((a, b) => b.ev - a.ev);
+    })).filter(({ ev }) => ev !== null).sort((a, b) => b.ev - a.ev);
   }
 
   function outcomeScreen(decision) {
@@ -740,7 +753,6 @@ export function trainerScreen(root) {
       root.append(feedbackScreen());
       return;
     }
-    // awaiting: render the server's current decision (or the outcome)
     if (state.decision.type === 'outcome') {
       root.append(outcomeScreen(state.decision));
       const handReview = handReviewEl();

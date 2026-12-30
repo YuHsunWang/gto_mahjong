@@ -1,6 +1,3 @@
-// How the next new table is dealt: who deals first, and optionally which
-// numbered deal. Chosen in the lobby settings, read when 開桌 starts a hand.
-
 import { randomSeed } from './api.js';
 import { read, write } from './storage.js';
 

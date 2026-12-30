@@ -36,8 +36,6 @@ def main():
                                 if "/api/ukeire" in request.url else None)
                         page.goto(url)
                         page.locator('a[href="#/lessons"]').wait_for()
-                        # Exercise the shared feedback card, including a fallback
-                        # lesson with no displayed concept label.
                         for source in ("label", "jev", None):
                             page.evaluate("""async source => {
                               const { reviewRailEl } = await import('/js/feedback.js');

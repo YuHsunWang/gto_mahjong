@@ -1,4 +1,4 @@
-"""Teaching-shell coverage: positions must be reproducible and observable."""
+"""Teaching positions must be reproducible and observable."""
 
 import statistics
 import subprocess
@@ -189,7 +189,6 @@ def test_ev_loss_clamps_negative_delta(position):
 
 
 def _refined(position, tile, sims):
-    """The single-discard net EV at ``sims`` under the position's CRN seed."""
     return evaluate_discard(
         position.hand, tile, [opponent.view() for opponent in position.opponents],
         position.public_counts, len(position.own_melds), position.draws_remaining,

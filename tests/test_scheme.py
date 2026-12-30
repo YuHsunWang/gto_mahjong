@@ -1,6 +1,4 @@
-"""底/台 scoring-scheme coverage.
-
-The scheme is a payout convention layered on a hand's tai. These tests lock
+"""The scheme is a payout convention layered on a hand's tai. These tests lock
 three things: the value math, that the house default (底3台1) reproduces the
 legacy ``value_units`` and pre-scheme EV exactly, and that a different scheme
 actually flows through the EV ranking (so it can change a decision).
