@@ -793,15 +793,16 @@ def trainer_get(session_id: str) -> dict[str, Any]:
 
 
 def _record(session: _TrainerSession, feedback: dict[str, Any]) -> None:
-    top_pair = feedback.get("top1_vs_top2")
-    chosen = feedback.get("chosen")
-    # Match the UI's ≈ marker: uncertainty applies only to the top pair.
-    tied = (
-        feedback.get("ranking_state", "clear") != "clear"
-        and top_pair is not None
-        and chosen is not None
-        and chosen["discard"] in (top_pair["top_discard"], top_pair["runner_up_discard"])
-    )
+    # Match the UI's 差不多 (choiceIsUnresolved in stats.js): it applies only to
+    # the options the model cannot tell apart.
+    if feedback["kind"] in ("call", "kong"):
+        in_pair = feedback["choice"] in feedback["indistinguishable_indices"]
+    else:
+        pair, chosen = feedback.get("top1_vs_top2"), feedback.get("chosen")
+        in_pair = bool(pair and chosen) and chosen["discard"] in (
+            pair["top_discard"], pair["runner_up_discard"],
+        )
+    tied = feedback.get("ranking_state", "clear") != "clear" and in_pair
     session.score["decisions"] += 1
     session.score["best"] += int(feedback["verdict"] == "best" or tied)
     session.score["loss"] += 0.0 if tied else feedback["ev_loss"]

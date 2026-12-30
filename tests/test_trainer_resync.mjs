@@ -59,8 +59,9 @@ globalThis.document = {
 };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 // Reduced motion: the next decision appears at once (tests/test_motion.mjs covers the turns).
-globalThis.window = { scrollTo() {}, addEventListener() {}, location: { hash: '#/trainer' },
-  matchMedia: () => ({ matches: true }) };
+let leave = null; // the current screen's hashchange listener
+globalThis.window = { scrollTo() {}, addEventListener(_type, listener) { leave = listener; },
+  location: { hash: '#/trainer' }, matchMedia: () => ({ matches: true }) };
 globalThis.localStorage = storage();
 globalThis.sessionStorage = storage();
 const { trainerScreen } = await import('../server/static/js/trainer.js');
@@ -174,6 +175,28 @@ test('the next hand carries the dealer streak and the seat from the result', asy
   assert.deepEqual(requests[1].body, { seed: 143, human_seat: 3, dealer_streak: 2, scheme: '3-1' });
 });
 
+// 開桌 resumes the stored hand, so a finished one must not stay stored: it would
+// show the old result again and keep a chosen deal number waiting.
+test('leaving a seen result ends that table; an unseen one or an open hand is kept', async () => {
+  const stored = () => sessionStorage.getItem('mj-trainer-sid');
+  setup([{ status: 200, body: payload(2, outcome) }]);
+  await settle();
+  assert.equal(stored(), 'resync-session', 'a reload on the result keeps it');
+  leave();
+  assert.equal(stored(), null);
+
+  setup([{ status: 200, body: payload(1, before) }]);
+  await settle(); leave();
+  assert.equal(stored(), 'resync-session', 'an unfinished hand is resumed');
+
+  const { root } = setup([
+    { status: 200, body: payload(1, before) },
+    { status: 200, body: payload(2, outcome, { feedback: grade }) },
+  ]);
+  await settle(); discard(root); await settle(); leave();
+  assert.equal(stored(), 'resync-session', 'the result was not shown yet');
+});
+
 test('hand replay explanation keeps the historical board and evidence rather than outcome state', async () => {
   const { root } = setup([
     { status: 200, body: payload(1, before) },
@@ -284,4 +307,74 @@ test('a numbered deal is used once, also when only the retry succeeds', async ()
   await settle();
   assert.deepEqual(requests.slice(1).map((r) => r.body.seed), [77, 77], 'the retry deals the chosen number');
   assert.equal(sessionStorage.getItem('mj-next-seed'), null, 'and the next table is random again');
+});
+
+// The act reply waits for the grade, so the player can be back at the table, and
+// one decision further, before it lands.
+test('a reply that lands after coming back adds its decision instead of replacing the newer one', async () => {
+  const { root: first } = setup([{ status: 200, body: payload(1, before) }]);
+  await settle();
+  let land;
+  const late = new Promise((resolve) => { land = resolve; });
+  const reply = (body) => ({ ok: true, status: 200, json: async () => structuredClone(body) });
+  const replies = [
+    late.then(() => reply(payload(2, after, { feedback: { ...grade, tag: 'first' } }))),
+    reply(payload(2, after)),
+    reply(payload(3, decision(15, 0), { feedback: { ...grade, tag: 'second' } })),
+  ];
+  globalThis.fetch = async () => replies.shift();
+  discard(first); leave();
+  const second = new Element('main');
+  trainerScreen(second);
+  await settle(); discard(second); await settle();
+  const saved = () => JSON.parse(sessionStorage.getItem('mj-trainer-history')).items.map((item) => item.feedback.tag);
+  assert.deepEqual(saved(), ['second']);
+  land(); await settle();
+  assert.deepEqual(saved(), ['first', 'second']);
+});
+
+test('decisions saved before entries carried a step survive the next grade', async () => {
+  const { root } = setup([
+    { status: 200, body: payload(3, before) },
+    { status: 200, body: payload(4, after, { feedback: { ...grade, tag: 'new' } }) },
+  ]);
+  const old = (tag, cutoff) => ({ decision: decision(cutoff, 0), feedback: { ...grade, tag } });
+  sessionStorage.setItem('mj-trainer-history', JSON.stringify({ id: 'resync-session', items: [old('old-1', 3), old('old-2', 5)] }));
+  await settle();
+  discard(root); await settle();
+  const saved = JSON.parse(sessionStorage.getItem('mj-trainer-history')).items.map((item) => item.feedback.tag);
+  assert.deepEqual(saved, ['old-1', 'old-2', 'new']);
+});
+
+test('a late reply of the last hand leaves the next hand\'s record alone', async () => {
+  const { root } = setup([{ status: 200, body: payload(1, before) }, { status: 200, body: payload(2, outcome, { feedback: grade }) }]);
+  await settle(); discard(root); leave();
+  sessionStorage.setItem('mj-trainer-sid', 'next-session');
+  sessionStorage.setItem('mj-trainer-history', '{"id":"next-session","items":[]}');
+  await settle();
+  assert.equal(sessionStorage.getItem('mj-trainer-history'), '{"id":"next-session","items":[]}');
+});
+
+test('a hand that ends before the first turn counts as finished', async () => {
+  const { requests } = setup([
+    { status: 404, body: { detail: 'unknown trainer session' } }, // so a new hand is dealt
+    { status: 200, body: payload(0, outcome, { scorecard: { decisions: 0 } }) },
+  ]);
+  await settle();
+  const { summary } = await import('../server/static/js/stats.js');
+  assert.equal(requests[1].url, '/api/trainer/new');
+  assert.equal(summary('trainer', '3-1').hands, 1);
+});
+
+test('with storage blocked the payout scheme picked is the one sent', async () => {
+  const { schemeParams, setScheme } = await import('../server/static/js/scheme.js');
+  const blocked = () => { throw new Error('blocked'); };
+  globalThis.localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
+  assert.deepEqual(schemeParams(), { scheme: '3-1' });
+  setScheme('5-2');
+  assert.deepEqual(schemeParams(), { scheme: '5-2' });
+  globalThis.localStorage = storage();
+  setScheme('3-1'); // stored again, so the page's own copy is dropped
+  assert.equal(localStorage.getItem('mj-scheme'), '3-1');
+  assert.deepEqual(schemeParams(), { scheme: '3-1' });
 });

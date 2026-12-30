@@ -1,21 +1,11 @@
 import { randomSeed } from './api.js';
+import { read, write } from './storage.js';
 
 const DEALER_KEY = 'mj-dealer';
 const SEED_KEY = 'mj-next-seed'; // sessionStorage: one deal, then random again
 
 // Play order from you, counter-clockwise.
 const SEATS = ['你', '下家', '對家', '上家'];
-
-function read(store, key) {
-  try { return window[store].getItem(key); } catch (_) { return null; }
-}
-
-function write(store, key, value) {
-  try {
-    if (value === '') window[store].removeItem(key);
-    else window[store].setItem(key, value);
-  } catch (_) { /* a blocked store deals the default table */ }
-}
 
 function currentDealer() {
   const stored = Number(read('localStorage', DEALER_KEY));
@@ -59,6 +49,6 @@ export function dealControls() {
 
   const note = document.createElement('p');
   note.className = 'note';
-  note.textContent = '莊家和編號在整場開新桌時才會用到；編號只用一次。上一局還沒結束時，會先接著打。';
-  return [field('整場誰先做莊', dealer), field('指定牌局編號', seed), note];
+  note.textContent = '僅限整場新桌。編號用一次，未完局優先續打。';
+  return [field('起莊', dealer), field('牌局編號', seed), note];
 }

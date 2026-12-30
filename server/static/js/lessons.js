@@ -4,15 +4,18 @@
 import { get, post, showError } from './api.js';
 import { joined, parseCompact, tileEl, tileMark, tileProse } from './tiles.js';
 import { computingEl } from './table.js';
-import { coachLineEl, portraitEl } from './coach.js';
 
 function lessonCard(lesson, onOpen) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'lesson-card';
-  card.innerHTML = `<div class="card-head"><span class="card-name">${lesson.title}</span></div>`
-    + '<div class="card-desc"></div>';
-  card.querySelector('.card-desc').append(...tileProse(lesson.subtitle));
+  card.innerHTML = `<div class="card-head"><span class="card-name">${lesson.title}</span></div>`;
+  if (lesson.subtitle) {
+    const desc = document.createElement('div');
+    desc.className = 'card-desc';
+    desc.append(...tileProse(lesson.subtitle));
+    card.append(desc);
+  }
   card.addEventListener('click', () => onOpen(lesson));
   return card;
 }
@@ -87,7 +90,7 @@ function compareTable(rows) {
 }
 
 async function corroborate(lesson, mount) {
-  mount.replaceChildren(computingEl('引擎計算進張中…'));
+  mount.replaceChildren(computingEl('計算進張中…'));
   try {
     if (lesson.kind === 'discard') {
       const body = await post('/api/ukeire', { hand: lesson.hand });
@@ -164,7 +167,7 @@ function lessonScreen(root, lesson, backToList) {
 
     const caption = document.createElement('div');
     caption.className = 'note';
-    caption.textContent = '進張 = 目前還沒被看到、能讓向聽數前進的牌張數（純牌效，未計台數與危險）。';
+    caption.textContent = '進張＝未見且能降低向聽數的牌張數。不計台數與風險。';
     sheet.append(caption);
   }
 
@@ -175,7 +178,8 @@ function lessonScreen(root, lesson, backToList) {
     const number = document.createElement('span');
     number.className = 'lesson-point-n';
     number.textContent = String(index + 1);
-    p.append(number, ...tileProse(text));
+    if (lesson.points.length > 1) p.append(number);
+    p.append(...tileProse(text));
     points.append(p);
   });
   sheet.append(points);
@@ -209,16 +213,6 @@ export async function lessonsScreen(root, lessonId = null) {
     const sheet = document.createElement('section');
     sheet.className = 'sheet';
     root.append(bar, sheet);
-
-    const welcome = document.createElement('div');
-    welcome.className = 'lessons-welcome';
-    const intro = document.createElement('p');
-    intro.className = 'note';
-    intro.textContent = '幾個基本牌效與攻守觀念；牌效題用進張數佐證，攻守題搭配對手牌河說明。看完可到「單手」練習實戰同類局面。';
-    const words = document.createElement('div');
-    words.append(coachLineEl('lessons'), intro);
-    welcome.append(portraitEl('greeting'), words);
-    sheet.append(welcome);
 
     const list = document.createElement('div');
     list.className = 'cards';

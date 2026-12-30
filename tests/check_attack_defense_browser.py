@@ -59,15 +59,15 @@ def main():
                         page.get_by_text("② 選防守牌", exact=False).wait_for()
                         assert tiles.count() == count
                         page.locator(f'.seat--bottom .handrow button.tile[data-tile="{defense}"]').first.dblclick()
-                        page.get_by_role("heading", name="作答結果").wait_for()
+                        page.get_by_text("建議打：").wait_for()
                         feedback = page.locator(".attack-defense-feedback").inner_text()
-                        assert ("這張攻守都對" in feedback) is bool(expected["shared_tiles"])
+                        assert ("攻守皆可" in feedback) is bool(expected["shared_tiles"])
                         for key, label in (("attack", "攻擊牌"), ("defense", "防守牌")):
                             assert f'{"✓" if expected[key]["correct"] else "✗"} {label}' in feedback
                         assert expected["recommendation"]["verdict"] in feedback
-                        assert "這個局面建議打：" in feedback
-                        assert f'你選的 {expected["attack"]["ukeire"]} 張' in feedback
-                        assert f'最佳攻擊牌 {expected["attack"]["best_ukeire"]} 張' in feedback
+                        assert "建議打：" in feedback
+                        assert f'進張 {expected["attack"]["ukeire"]} 張' in feedback
+                        assert f'最高 {expected["attack"]["best_ukeire"]} 張' in feedback
                         stats = page.evaluate("JSON.parse(localStorage.getItem('mj-stats-v3'))")
                         assert set(stats) == {"attack-defense"}
                         assert len(stats["attack-defense"]["drill"]) == 2

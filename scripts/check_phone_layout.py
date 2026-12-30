@@ -119,15 +119,13 @@ def check_portrait(browser, url, theme):
     page = context.new_page()
     try:
         page.add_init_script(f"Math.random = () => 0; localStorage.setItem('mj-table-theme', '{theme}');")
-        page.goto(url)
-        assert not page.locator('#rotate-prompt').is_visible()
-        assert not page.locator('#app').evaluate('(app) => app.inert')
-        for route in ROUTES:
+        for route in (*ROUTES, '', 'lessons', 'score', 'analyze'):
             if route == 'trainer':
                 start_trainer(page, url)
             else:
                 page.goto(f'{url}/#/{route}')
-            page.locator('.felt').wait_for(state='attached', timeout=60000)
+            page.locator('.felt' if route in ROUTES else '.lobby' if not route else '.sheet').wait_for(
+                state='attached', timeout=60000)
             page.locator('#rotate-prompt').wait_for()
             assert page.locator('#app').evaluate('(app) => app.inert')
             assert page.evaluate("document.elementFromPoint(195,422).closest('#rotate-prompt') !== null")
@@ -137,10 +135,7 @@ def check_portrait(browser, url, theme):
             page.locator('#rotate-prompt').wait_for(state='hidden')
             assert not page.locator('#app').evaluate('(app) => app.inert')
             page.set_viewport_size({'width': 390, 'height': 844})
-        page.goto(url + '/#/')
-        page.locator('.lobby').wait_for()
-        assert not page.locator('#rotate-prompt').is_visible()
-        print(f'{theme} portrait: PASS (4 table prompts, rotate recovery, lobby usable)', flush=True)
+        print(f'{theme} portrait: PASS (prompt on all 8 screens, rotate recovery)', flush=True)
         return True
     finally:
         context.close()
@@ -184,14 +179,21 @@ def check_orientation_requests(browser, url):
             page.locator('.lobby').wait_for()
             if failure == 'late':
                 page.evaluate('resolveFullscreen()')
-                page.wait_for_function("orientationCalls.includes('exit')")
-            assert not page.evaluate('!!document.fullscreenElement')
-            assert not errors, errors
+                page.wait_for_function("orientationCalls.includes('landscape')")
+            # The lobby is sideways too, so going back keeps the phone held.
             calls = page.evaluate('orientationCalls')
-            assert calls[0] == 'fullscreen', calls
-            if failure in ('none', 'lock'):
-                assert calls[:2] == ['fullscreen', 'landscape'] and 'exit' in calls, calls
-            print(f'Orientation {failure}: PASS (tap, landscape request, leave cleanup, silent rejection)', flush=True)
+            assert calls == (['fullscreen'] if failure == 'fullscreen' else ['fullscreen', 'landscape']), calls
+            # A phone whose own rotation is off gets past the prompt with a tap.
+            page.evaluate('document.exitFullscreen(); orientationCalls.length = 0')
+            page.set_viewport_size({'width': 390, 'height': 844})
+            page.locator('#rotate-prompt').tap()
+            if failure == 'late':
+                page.evaluate('resolveFullscreen()')
+            if failure != 'fullscreen':
+                page.wait_for_function("orientationCalls.includes('landscape')")
+            assert page.evaluate('orientationCalls[0]') == 'fullscreen'
+            assert not errors, errors
+            print(f'Orientation {failure}: PASS (tap, landscape request, held in the lobby, prompt tap, silent rejection)', flush=True)
         finally:
             context.close()
 
@@ -234,7 +236,7 @@ def main():
                                         Path(f"{args.screenshot_prefix}-1440x900-quiz.png")) and passed
             finally:
                 browser.close()
-        print(f"Phone themes: {'PASS' if passed else 'FAIL'} (4 themes × 3 landscape viewports × 4 table routes; portrait prompt + lobby)", flush=True)
+        print(f"Phone themes: {'PASS' if passed else 'FAIL'} (4 themes × 3 landscape viewports × 4 table routes; portrait prompt on every screen)", flush=True)
         return 0 if passed else 1
     finally:
         if process is not None:

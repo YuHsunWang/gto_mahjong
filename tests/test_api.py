@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -697,15 +699,20 @@ def test_trainer_terminal_payload_reveals_winning_hand_and_tai(client, monkeypat
     assert score["value"] == 3 + score["total_tai"]
 
 
+@pytest.mark.parametrize("option", [None, 0])
 @pytest.mark.parametrize("kind", ["call", "kong"])
-def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monkeypatch, kind):
+def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monkeypatch, kind, option):
     from types import SimpleNamespace
     from taimahjong import trainer
     from taimahjong.analysis import AnalysisContext
 
     position = next(trainer.play_trainer(1)).position
     if kind == "call":
-        decision = trainer.TrainerCallDecision(position, 0, 1, (trainer.CallOption("pon", (0, 0, 0), (0, 0)),))
+        pair = next(tile for tile, count in enumerate(position.hand) if count >= 2)
+        waiting = list(position.hand)  # a call is offered before drawing: one tile fewer
+        waiting[next(tile for tile, count in enumerate(waiting) if count and tile != pair)] -= 1
+        option_pon = trainer.CallOption("pon", (pair,) * 3, (pair,) * 2)
+        decision = trainer.TrainerCallDecision(replace(position, hand=tuple(waiting)), pair, 1, (option_pon,))
         estimate = lambda ev: SimpleNamespace(net_ev=ev, trial_values=(ev,) * 4, trial_strata=())
         monkeypatch.setattr(trainer, "_option_rank", lambda *_args: (10.0, 0))
         monkeypatch.setattr(trainer, "_pass_estimate", lambda *_args: estimate(1.0))
@@ -723,8 +730,10 @@ def test_trainer_option_payload_reports_refinement_and_uncertainty(client, monke
     assert next(generator) is decision
     session = api._TrainerSession(1, 0, 0, generator, decision, AnalysisContext())
     api._store_session("refined-options", session)
-    response = client.post("/api/trainer/refined-options/act", json={"step": 0, "action": kind, "option": None})
+    response = client.post("/api/trainer/refined-options/act", json={"step": 0, "action": kind, "option": option})
     assert response.status_code == 200
+    # 差不多 costs nothing here either, whichever of the two was taken.
+    assert response.json()["scorecard"] == {"decisions": 1, "best": 1, "loss": 0.0}
     feedback = response.json()["feedback"]
     assert feedback["pass_ev"] == 1.0
     assert feedback["option_evs"] == [0.95]

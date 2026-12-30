@@ -24,7 +24,7 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
-                for width, height in ((320, 568), (390, 844), (844, 390), (1440, 900)):
+                for width, height in ((667, 375), (844, 390), (1440, 900)):
                     context = browser.new_context(viewport={"width": width, "height": height})
                     try:
                         page = context.new_page()
@@ -60,7 +60,7 @@ def main():
                             if source == "label":
                                 assert page.locator(".mistake-label + .lesson-link").count() == 1
                             if source:
-                                link = page.get_by_role("link", name="去看這一課：聽牌了，別為了怕放槍就下車")
+                                link = page.get_by_role("link", name="教學：聽牌了，別為了怕放槍就下車")
                                 assert link.get_attribute("href") == "#/lessons/keep-attacking"
                                 link.click()
                                 page.get_by_role("heading", name="聽牌了，別為了怕放槍就下車", exact=True).wait_for()
@@ -70,8 +70,8 @@ def main():
                                 assert page.locator(".lesson-river .note").filter(has_text="未報聽").count() == 3
                                 assert page.locator(".evtable").count() == 0
                                 assert not ukeire_calls
-                                if width == 390:
-                                    page.screenshot(path=f"/tmp/lesson-danger-{source}.png", full_page=True)
+                                if width == 844:
+                                    page.screenshot(path=str(ROOT / f".shots/lesson-danger-{source}.png"), full_page=True)
                                 page.get_by_role("button", name="‹ 教學", exact=True).click()
                                 page.locator(".lesson-card").first.wait_for()
                                 assert page.locator(".lesson-card").count() == len(LESSONS)

@@ -170,7 +170,7 @@ def play_hand(page, decision=None):
 def assert_review(page, grades, label):
     review = page.evaluate(READ_REVIEW)
     assert review is not None, f"{label}: no hand review on the result screen"
-    assert review["title"] == "這一局的牌譜", (label, review["title"])
+    assert review["title"] == "本局牌譜", (label, review["title"])
     assert review["retired"] == 0, f"{label}: retired hand review UI is still drawn"
     stats, tally = expected_hand(grades)
     assert review["stats"] == stats, (label, review["stats"], stats)
@@ -190,7 +190,7 @@ def face(tile):
 
 def option_text(decision, index):
     if index is None:
-        return "過（不鳴）" if decision["type"] == "call" else "不槓"
+        return "過" if decision["type"] == "call" else "不槓"
     option = decision["options"][index]
     if decision["type"] == "call":
         return ("碰" if option["kind"] == "pon" else "吃") + " " + "".join(map(face, option["meld"]))
@@ -229,7 +229,7 @@ def assert_frame(page, frames, index, colors):
         best = [pair["top_discard"], pair["runner_up_discard"]] if unresolved and pair else [grade["best"]["discard"]]
         recommendation = " ≈ ".join(map(face, best))
     else:
-        choice = f"你選擇：{option_text(decision, grade['choice'])}"
+        choice = f"你選 {option_text(decision, grade['choice'])}"
         tied = grade.get("indistinguishable_indices", [])
         best = tied if unresolved and len(tied) > 1 else [grade["best_index"]]
         recommendation = " ≈ ".join(option_text(decision, option) for option in best)

@@ -133,7 +133,9 @@ decision. It replaces the parts of sections 1 to 3 below that it names.
   ignored. 攻守 used to answer on the first tap, so it now takes two more taps.
 - **開桌 deals at once.** The 開局 screen (section 2) is gone. Who deals first and a
   numbered deal live in 設定 (`js/deal.js`). The dealer is remembered; the number is
-  used for one deal and then cleared, so the next table is random again.
+  used for one deal and then cleared, so the next table is random again. An unfinished
+  hand is resumed instead; a hand whose result has been seen is over, so leaving it
+  for the lobby and pressing 開桌 deals a new one (2026-12-28).
 - **A failed load says so** and offers 再試一次. A lost connection keeps the hand; only
   a hand the server no longer has is replaced by a new one.
 - **殘局 no longer names itself** 進攻題 or 防守題 before the answer. The label comes
@@ -292,9 +294,9 @@ keep two covered ends. Phone side lanes use 18×25px meld tiles.
 
 Round 7: larger six-tile rivers interlock around the centre; separate side-seat backs show a light standing-tile edge in every theme.
 
-Round 9: phone tables require landscape; portrait felt screens are inert behind
-a full-screen rotate prompt. Supported browsers request fullscreen and landscape
-lock from a tap; leaving the table releases both. The coach follows the felt
+Round 9, widened 2026-12-27: every phone screen requires landscape; in portrait
+the app is inert behind a full-screen rotate prompt. Supported browsers request
+fullscreen and landscape lock from a tap and keep both on every screen. The coach follows the felt
 below on phones. Only attack-defense retains colored discard-origin bars.
 Opponents' concealed kongs show four backs; own kongs retain two visible faces.
 

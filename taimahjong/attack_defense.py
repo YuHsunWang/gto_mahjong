@@ -27,9 +27,9 @@ def recommendation(observation: DecisionSnapshot, shanten_after: int) -> dict:
     elif wall >= 10 and shanten_after == 1:
         verdict, strategy = "不拆一向聽，挑安全的打", "keep_safe"
     elif wall <= 9 and shanten_after == 0:
-        verdict, strategy = "已經聽牌：不要拆聽，能聽的牌裡打最安全的", "keep_safe"
+        verdict, strategy = "保持聽牌，打最安全的牌", "keep_safe"
     else:
-        verdict, strategy = "該下車，之後一路打安全牌", "fold"
+        verdict, strategy = "棄攻，持續防守", "fold"
     return {
         "verdict": verdict,
         "strategy": strategy,

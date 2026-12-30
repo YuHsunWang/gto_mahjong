@@ -5,7 +5,6 @@ import { feltEl, computingEl } from './table.js';
 import { joined, tileMark } from './tiles.js';
 import { railDetailsEl } from './feedback.js';
 import { record, summary } from './stats.js';
-import { withCoach } from './coach.js';
 
 const MODE = 'attack-defense';
 const STATS_SCHEME = 'drill'; // No payout-dependent grading in this mode.
@@ -95,7 +94,7 @@ export function attackDefenseScreen(root) {
       row.append(reset);
     }
     if (phase === 'feedback') {
-      const retry = textEl('button', '重出這題', 'btn');
+      const retry = textEl('button', '重練', 'btn');
       retry.addEventListener('click', () => generate(seeds));
       row.append(retry);
     }
@@ -107,11 +106,10 @@ export function attackDefenseScreen(root) {
     rail.setAttribute('aria-live', 'polite');
     const stats = summary(MODE, STATS_SCHEME);
     const score = stats.qualityScore === null ? '' : `，正確率 ${stats.qualityScore}%`;
-    const statistics = railDetailsEl('近期練習統計', textEl('p', `已答 ${stats.decisions} 次選牌${score}。`));
+    const statistics = railDetailsEl('近期練習統計', textEl('p', `選牌 ${stats.decisions} 次${score}`));
     if (!result) {
       rail.append(
-        textEl('h2', '攻守各選一張'),
-        textEl('p', '兩次可以選同一張。'),
+        textEl('p', '攻守可選同一張'),
         railDetailsEl('怎樣算對',
           textEl('p', '攻擊：先比向聽數，再比進張數。'),
           textEl('p', '防守：選模型估計風險最低的牌。同分都算對。')),
@@ -119,12 +117,7 @@ export function attackDefenseScreen(root) {
       );
       return rail;
     }
-    // One face for the pair of answers: both right, one right, none right.
-    const verdict = ['mistake', 'inaccuracy', 'best'][result.attack.correct + result.defense.correct];
-    const headline = textEl('div', textEl('h2', '作答結果', 'text'), 'verdict-body');
-    const current = textEl('div', withCoach(textEl('div', headline, `verdict verdict--seal ${verdict}`), verdict, headline), 'current-decision');
     rail.classList.add('graded');
-    rail.append(current);
     for (const [key, label] of [['attack', '攻擊牌'], ['defense', '防守牌']]) {
       const tap = result[key];
       const line = [`${tap.correct ? '✓' : '✗'} ${label}：`, tileMark(tap.tile)];
@@ -132,17 +125,17 @@ export function attackDefenseScreen(root) {
       rail.append(textEl('p', line));
     }
     rail.append(
-      textEl('p', `攻擊進張數：你選的 ${result.attack.ukeire} 張／最佳攻擊牌 ${result.attack.best_ukeire} 張`),
+      textEl('p', `進張 ${result.attack.ukeire} 張／最高 ${result.attack.best_ukeire} 張`),
       textEl('p', `防守牌風險：${result.defense.risk_level}；攻擊牌風險：${result.attack.risk_level}`),
     );
     if (result.shared_tiles.length) {
-      rail.append(textEl('p', ['這張攻守都對：', ...tileList(result.shared_tiles)]));
+      rail.append(textEl('p', ['攻守皆可：', ...tileList(result.shared_tiles)]));
     }
     rail.append(
       textEl('h3', result.recommendation.verdict),
-      textEl('p', ['這個局面建議打：', tileMark(result.recommendation.tile)]),
+      textEl('p', ['建議打：', tileMark(result.recommendation.tile)]),
       statistics,
-      railDetailsEl('分數是怎麼算的',
+      railDetailsEl('評分方式',
         textEl('p', '安全／普通／危險是這手能打的牌互相比較，同分同級；不是放槍機率。'),
         textEl('p', '出牌建議依四家全攻的牌局研究；風險模型來自內建機器人，未經真人牌局校準。')),
     );
@@ -181,7 +174,7 @@ export function attackDefenseScreen(root) {
       hint.setAttribute('role', 'status');
       board.append(hint);
     }
-    board.append(controls(), textEl('p', '牌河：紅線是摸切，藍線是手切', 'table-note'));
+    board.append(controls(), textEl('p', '紅線摸切，藍線手切', 'table-note'));
     const workspace = textEl('div', '', 'table-workspace');
     workspace.append(board, feedback());
     root.append(workspace);

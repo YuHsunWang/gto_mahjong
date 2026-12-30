@@ -1,4 +1,4 @@
-import { COACHES, clauses, coachLineEl, currentCoach, portraitEl, poseEl, setCoach } from './coach.js';
+import { COACHES, currentCoach, portraitEl, poseEl, setCoach } from './coach.js';
 import { tileEl } from './tiles.js';
 
 const SCENES = [
@@ -26,13 +26,6 @@ function sceneEl({ prop, tiles }) {
   return art;
 }
 
-function descEl(text) {
-  const desc = document.createElement('span');
-  desc.className = 'lobby-desc';
-  desc.append(...clauses(text));
-  return desc;
-}
-
 function textEl(className, text) {
   const span = document.createElement('span');
   span.className = className;
@@ -46,7 +39,8 @@ export function modeCard(mode, index) {
   link.href = mode.hash;
   const copy = document.createElement('span');
   copy.className = 'lobby-card-copy';
-  copy.append(textEl('lobby-name', mode.chars), descEl(mode.desc));
+  copy.append(textEl('lobby-name', mode.chars));
+  if (mode.desc) copy.append(textEl('lobby-desc', mode.desc));
   link.append(sceneEl(SCENES[index]), copy);
   if (index === 0) link.append(textEl('lobby-start', '開桌'));
   return link;
@@ -83,9 +77,8 @@ export function lobbyDialog(id, title, doneLabel, ...content) {
 export function teacherEl() {
   const aside = document.createElement('aside');
   aside.className = 'teacher';
-  const line = coachLineEl('greeting');
   let pose = poseEl();
-  aside.append(pose, line);
+  aside.append(pose);
 
   const picker = document.createElement('fieldset');
   picker.className = 'coach-picker';
@@ -102,7 +95,6 @@ export function teacherEl() {
     radio.checked = coach === currentCoach();
     radio.addEventListener('change', () => {
       setCoach(coach.id);
-      line.replaceChildren(...clauses(coach.lines.greeting));
       const next = poseEl(coach);
       pose.replaceWith(next);
       pose = next;

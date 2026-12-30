@@ -20,9 +20,9 @@ LESSONS = json.loads(
 )
 
 LABEL_LESSONS: dict[str, str | None] = {
-    "rushed_narrow_wait": "rush-vs-wide",
     "broke_wide_shape": "lone-terminal",
-    # ignored_danger has no lesson yet: a label missing here falls back to Jev.
+    # rushed_narrow_wait and ignored_danger have no lesson yet: a label missing
+    # here falls back to Jev. rush-vs-wide teaches the opposite of the first one.
     "over_defensive": "keep-attacking",
     "wrong_pair_choice": "pair-vs-run",
     "no_concept_error": None,

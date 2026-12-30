@@ -6,7 +6,8 @@ player sits. A wrong number deals the player a different seat wind and dealer
 bonus than was chosen, so for every dealer this check asserts the human_seat
 sent and the winds the table shows. The number is good for one deal; the dealer
 stays. A failed deal offers a retry instead of an endless wait, and a hand that
-the server still has is resumed, never replaced.
+the server still has is resumed, never replaced. With browser storage blocked,
+開桌 still deals.
 """
 
 import json
@@ -52,6 +53,27 @@ def check_failures(page, url):
     print("failures: PASS (retry keeps the hand; a late deal stays off the lobby)", flush=True)
 
 
+BLOCKED = """for (const store of ['localStorage', 'sessionStorage']) {
+  Object.defineProperty(window, store, { get() { throw new DOMException('blocked', 'SecurityError'); } });
+}"""
+
+
+def check_blocked_storage(browser, url):
+    context = browser.new_context(viewport={"width": 844, "height": 390})
+    try:
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.add_init_script(BLOCKED)
+        page.goto(url)
+        page.locator('.lobby a[href="#/trainer"]').click()
+        page.locator(".seat--bottom .handrow .tile").first.wait_for(timeout=60000)
+        assert not errors, errors
+        print("blocked storage: PASS (開桌 deals)", flush=True)
+    finally:
+        context.close()
+
+
 def main():
     url = "http://127.0.0.1:8768"
     process = subprocess.Popen(
@@ -63,6 +85,7 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             try:
+                check_blocked_storage(browser, url)
                 for dealer in range(4):
                     context = browser.new_context(viewport={"width": 844, "height": 390})
                     try:
@@ -72,8 +95,8 @@ def main():
                         page.goto(url)
                         if dealer:  # 你 is the default, so the plain path stays covered
                             page.get_by_role("button", name="設定", exact=True).click()
-                            page.get_by_label("整場誰先做莊").select_option(str(dealer))
-                            page.get_by_label("指定牌局編號").fill("1x")
+                            page.get_by_label("起莊").select_option(str(dealer))
+                            page.get_by_label("牌局編號").fill("1x")
                             page.get_by_role("button", name="完成").click()
                         with page.expect_response(lambda r: r.url.endswith("/api/trainer/new"), timeout=180000) as new:
                             page.locator('.lobby a[href="#/trainer"]').click()

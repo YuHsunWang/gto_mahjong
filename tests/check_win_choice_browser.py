@@ -103,7 +103,7 @@ def check(browser, url, take, width, height):
         page.reload()
         win = page.get_by_role("button", name="胡", exact=True)
         win.wait_for(timeout=60000)
-        assert "要胡嗎" in page.locator(".callbar p").text_content()
+        assert "打出" in page.locator(".callbar p").text_content()
         assert "不能胡這張" in page.locator(".callbar-note").text_content()
         # The tile on offer is lit in exactly one river: the discarder's.
         assert page.locator(".table-core .offered").count() == 1
@@ -113,6 +113,7 @@ def check(browser, url, take, width, height):
         for button in (win, page.get_by_role("button", name="過", exact=True)):
             box = button.bounding_box()
             assert box and 0 <= box["x"] and box["x"] + box["width"] <= width and box["y"] + box["height"] <= height, box
+            assert box["width"] >= 44 and box["height"] >= 44, f"too small to tap: {box}"
         page.screenshot(path=str(SHOTS / f"win-choice-{width}.png"), full_page=True)
         if take:
             win.click()
