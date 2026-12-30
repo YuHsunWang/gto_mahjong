@@ -13,17 +13,29 @@ export function publicEvidenceEl(decision) {
   };
   const section = railDetailsEl('逐家公開證據', line('只核對該家報聽後，還留在自己牌河裡的同一張牌；不代表對其他家安全。'));
   section.className += ' public-evidence';
-  if (source?.complete === true && source.source === 'trainer_public_v1') {
+  const completeFor = seat => source?.complete === true
+    || (Array.isArray(source?.complete_seats) && source.complete_seats.includes(seat));
+  if (source?.source === 'trainer_public_v1' && position?.opponents?.some(o => completeFor(o.seat))) {
     section.title = `公開來源 ${source.scope} · 截止 #${source.cutoff}`;
   }
   for (const opponent of position?.opponents || []) {
     const projected = source?.opponents?.find(o => o.seat === opponent.seat);
+    const recorded = id => {
+      if (!Array.isArray(source.events)) return;
+      // Masked seats leave gaps in the original discard ordinals.
+      for (let i = 0; i < id && i < source.events.length; i++) {
+        const event = source.events[i];
+        if (!event || event.event_id > id) return;
+        if (event.event_id === id && event.seat === opponent.seat
+            && event.retained === true && event.declared === true) return event;
+      }
+    };
     const proven = [];
     for (const [tile, count] of (position.hand || []).entries()) {
       if (!count) continue;
       const row = projected?.candidates?.find(c => c.tile === tile);
       const e = row?.evidence;
-      const isProven = source?.source === 'trainer_public_v1' && source.complete === true
+      const isProven = source?.source === 'trainer_public_v1' && completeFor(opponent.seat)
         && typeof source.scope === 'string' && source.scope.length > 0
         && row?.status === 'retained_post_declaration'
         && e?.scope === source.scope && e.seat === opponent.seat && e.tile === tile
@@ -32,8 +44,11 @@ export function publicEvidenceEl(decision) {
         && Number.isInteger(e.discard_event_id) && e.discard_event_id > e.declaration_event_id
         && Number.isInteger(source.cutoff) && e.cutoff === source.cutoff
         && e.discard_event_id <= source.cutoff;
-      if (isProven) {
-        const proof = line(tileMark(tile), `：報聽後自己打過這張（${e.origin === 'tsumogiri' ? '摸切' : '手切'}）`);
+      if (!isProven || !recorded(e.declaration_event_id)) continue;
+      const discard = recorded(e.discard_event_id);
+      if (discard?.tile === tile && discard.origin === 'tsumogiri' && e.origin === discard.origin
+          && Number.isInteger(e.discard_number) && e.discard_number === discard.discard_number) {
+        const proof = line(tileMark(tile), '：報聽後自己打過這張（摸切）');
         proof.title = `宣告 #${e.declaration_event_id} → 棄牌 #${e.discard_event_id}；截止 #${e.cutoff}`;
         proven.push(proof);
       }

@@ -73,9 +73,14 @@ function decision(cutoff, tile) {
     position: { seat: 0, hand, turn: cutoff, wall_remaining: 20,
       own_river: [], opponents: [1, 2, 3].map(seat => ({ seat, river: [{ tile, origin: 'tsumogiri' }] })) },
     public_evidence: { source: 'trainer_public_v1', complete: true, scope: 'resync-hand', cutoff,
+      events: [
+        { event_id: 1, seat: 1, declared: true, retained: true },
+        { event_id: cutoff, seat: 1, declared: true, retained: true, tile,
+          origin: 'tsumogiri', discard_number: 2 },
+      ],
       opponents: [{ seat: 1, declaration_event_id: 1, candidates: [{ tile,
         status: 'retained_post_declaration', evidence: { scope: 'resync-hand', seat: 1, tile,
-          declaration_event_id: 1, discard_event_id: cutoff, cutoff, origin: 'tsumogiri' } }] }] },
+          declaration_event_id: 1, discard_event_id: cutoff, cutoff, discard_number: 2, origin: 'tsumogiri' } }] }] },
   };
 }
 const before = decision(7, 0);

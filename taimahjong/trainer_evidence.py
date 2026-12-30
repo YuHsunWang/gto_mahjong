@@ -23,6 +23,7 @@ class TrainerPublicEvidence:
     cutoff: int
     events: tuple[PublicDiscard, ...]
     complete: bool = True
+    source_order_missing_seats: tuple[int, ...] = ()
 
 
 class TrainerPublicCapture:
@@ -63,7 +64,12 @@ def _complete_source(source, position):
         seat_events = per_seat[event.seat]
         if event.discard_number != len(seat_events) + 1:
             return False
-        if seat_events and seat_events[-1].declared and not event.declared:
+        # Migi locks the hand and bars calls on the declarer's discards.
+        if event.declared and not event.retained:
+            return False
+        if seat_events and seat_events[-1].declared and (
+            not event.declared or event.origin != 'tsumogiri'
+        ):
             return False
         seat_events.append(event)
     for seat, river, declared_at in [(o.seat, o.river, o.declared_at) for o in position.opponents]:
@@ -88,16 +94,21 @@ def evidence_payload(source, position):
     consistency checks fail closed if its captured prefix is incomplete.
     """
     complete = _complete_source(source, position)
+    # An observation mask limits a validated capture. It cannot repair a broken prefix.
+    missing = source.source_order_missing_seats if complete else ()
+    visible = [e for e in source.events if e.seat not in missing] if complete else []
     payload = {
         'source': 'trainer_public_v1',
         'scope': source.scope if complete else None,
         'cutoff': source.cutoff if complete else None,
-        'complete': bool(complete),
-        'events': [asdict(event) for event in source.events] if complete else [],
+        'complete': complete and not missing,
+        'events': [asdict(event) for event in visible],
         'opponents': [],
     }
+    if missing:
+        payload['complete_seats'] = [o.seat for o in position.opponents if o.seat not in missing]
     for opponent in position.opponents:
-        events = [e for e in source.events if e.seat == opponent.seat] if complete else []
+        events = [e for e in visible if e.seat == opponent.seat]
         declaration = next((e.event_id for e in events if e.declared), None)
         candidates = []
         for tile, count in enumerate(position.hand):

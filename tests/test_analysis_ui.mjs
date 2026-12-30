@@ -1,22 +1,6 @@
-// Dependency-free DOM contract tests; run with node --experimental-default-type=module.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-
-
-class Element {
-  constructor() { this.children = []; this.textContent = ''; this.dataset = {}; this.classList = { add() {} }; }
-  append(...children) { this.children.push(...children); }
-  prepend() {}
-  setAttribute() {}
-  // The drawing has no text; each drawn tile keeps its name beside it.
-  get content() { return { firstElementChild: new Element() }; }
-}
-globalThis.document = {
-  createElement: () => new Element(),
-  documentElement: { hasAttribute: () => false, dataset: {} },
-  head: new Element(),
-  body: new Element(),
-};
+import { text } from './analysis_dom.js';
 const feedback = await import('../server/static/js/feedback.js');
 const { evDetailsEl } = feedback;
 
@@ -25,6 +9,11 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
   const decision = { position: { seat: 1, hand: [0, 0, 0, 1],
     opponents: [{ seat: 0 }, { seat: 2 }, { seat: 3 }] },
     public_evidence: { source: 'trainer_public_v1', scope: 'hand-a', complete: true,
+      events: [
+        { event_id: 1, seat: 0, declared: true, retained: true },
+        { event_id: 7, seat: 0, declared: true, retained: true, tile: 3,
+          origin: 'tsumogiri', discard_number: 2 },
+      ],
       cutoff: 7, opponents: [{ seat: 0, declaration_event_id: 1, candidates: [
         { tile: 3, status: 'retained_post_declaration', evidence: {
           scope: 'hand-a', seat: 0, tile: 3, declaration_event_id: 1,
@@ -40,6 +29,13 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
   assert.match(rendered, /不代表對其他家安全/);
   for (const alter of [
     d => { delete d.public_evidence; },
+    d => { delete d.public_evidence.events; },
+    d => { d.public_evidence.events.shift(); },
+    d => { d.public_evidence.events[1].retained = false; },
+    d => { d.public_evidence.events[1].seat = 2; },
+    d => { d.public_evidence.events[1].tile = 4; },
+    d => { d.public_evidence.events[1].origin = 'tedashi'; },
+    d => { d.public_evidence.events[1].discard_number = 3; },
     d => { d.public_evidence.complete = false; },
     d => { d.public_evidence.opponents[0].candidates[0].evidence.seat = 2; },
     d => { d.public_evidence.opponents[0].candidates[0].evidence.discard_event_id = 1; },
@@ -51,7 +47,6 @@ test('trainer per-opponent evidence is scoped and old or incomplete data abstain
     assert.doesNotMatch(result, /報聽後自己打過這張/);
   }
 });
-const text = (node) => (typeof node === 'string' ? node : node.textContent + node.children.map(text).join(''));
 
 test('safe inventory explains evidence limits, not general safety', () => {
   const render = (safe_inventory) => text(evDetailsEl([{
