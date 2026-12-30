@@ -2,7 +2,8 @@
 
 Run: PYTHONPATH=. python tests/check_coach_browser.py
 Every mode with a verdict is graded once, then replayed with identical API responses for
-the other coach: outside her picture, the two rails must be equal.
+the other coach: outside her picture, the two rails must be equal. A third replay with
+no coach at all must read the same, so a coach line added for both cannot slip through.
 """
 
 import subprocess
@@ -112,20 +113,31 @@ def check_mode(browser, url, mode):
         if "/api/" in response.url:
             responses[response.url] = response.json()
 
-    for coach in COACHES:
+    for coach in (*COACHES, None):
         context = browser.new_context(viewport={"width": 1280, "height": 900})
         context.add_init_script(
             "Math.random = () => 0;"
-            f"localStorage.setItem('mj-coach', '{coach}');")
+            f"localStorage.setItem('mj-coach', '{coach or COACHES[0]}');")
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         if coach == COACHES[0]:
             page.on("response", capture)
         else:
             page.route("**/api/**", lambda route: route.fulfill(json=responses[route.request.url]))
+        if coach is None:
+            # Isolate the decoration without mixing modules from different app versions.
+            page.route("**/js/coach.js", lambda route: route.fulfill(
+                content_type="text/javascript",
+                body="export * from './coach.js?original'; export const withCoach = el => el;"))
         try:
             exercise(page, url, mode)
             portrait = page.locator(".coach-portrait")
+            if coach is None:
+                assert portrait.count() == 0, mode
+                assert page.locator(".review-rail").text_content() == copy, f"{mode}: coach changed feedback copy"
+                continue
+            if coach == COACHES[0]:
+                copy = page.locator(".review-rail").text_content()
             face = expected_face(mode, responses)
             assert portrait.get_attribute("src") == f"assets/anime/{coach}/{face}.webp", (mode, coach, face)
             rails[coach] = page.evaluate(SCORES)

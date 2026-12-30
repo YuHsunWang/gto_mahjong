@@ -61,7 +61,8 @@ def check_page(browser, url, width, height, route, screenshot=None, theme="A"):
           const winds = document.querySelectorAll('.center-box .seat-wind');
           const clippedLabels = [...document.querySelectorAll('.seat-wind > *, .center-stats > *')].filter(label => {
             const box = label.getBoundingClientRect();
-            return box.width <= 0 || box.height <= 0 || box.left < card.left || box.right > card.right
+            return !label.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})
+              || box.width <= 0 || box.height <= 0 || box.left < card.left || box.right > card.right
               || box.top < card.top || box.bottom > card.bottom;
           });
           // What to do next shows without scrolling, and never on top of a tile.
